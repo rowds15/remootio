@@ -91,6 +91,13 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         # accepts one connection at a time. See _async_send_exclusive and
         # the poll-skip check in _async_update_data.
         self._command_lock = asyncio.Lock()
+        # One-way latch set by async_shutdown_event_listener (config entry
+        # unload). Once set, async_start_event_listener becomes a no-op —
+        # otherwise a command in flight when the entry unloads can restart
+        # the listener from its `finally` after unload already stopped it,
+        # leaving an orphan that locks out the real listener on devices
+        # that only accept a single WebSocket connection.
+        self._shutdown = False
 
     @property
     def host(self) -> str:
@@ -114,6 +121,8 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         its event-counter dedup survives the stop/start cycle around
         exclusive commands (TRIGGER/OPEN/CLOSE).
         """
+        if self._shutdown:
+            return
         if self._listener is None:
             self._listener = RemootioEventListener(
                 self.api, self._handle_event_state_change
@@ -124,6 +133,17 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         """Stop the persistent WebSocket event listener."""
         if self._listener:
             await self._listener.async_stop()
+
+    async def async_shutdown_event_listener(self) -> None:
+        """Stop the listener for good (config entry unload).
+
+        Unlike ``async_stop_event_listener``, this latches ``_shutdown`` so
+        a command's ``finally`` that is still in flight when the entry
+        unloads can't resurrect the listener afterward. See the
+        ``_shutdown`` field for why that matters.
+        """
+        self._shutdown = True
+        await self.async_stop_event_listener()
 
     async def _handle_event_state_change(self, state: str) -> None:
         """Handle a real-time StateChange event from the listener."""
