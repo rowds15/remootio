@@ -612,6 +612,45 @@ class TestRemootioEventListener:
         assert listener._task is None
 
     @pytest.mark.asyncio
+    async def test_async_start_is_noop_while_task_already_running(self):
+        """A second start while a task is still live must not replace it —
+        otherwise the original task is orphaned with nothing left to cancel
+        it (GH issue #10)."""
+        listener, callback = self._make_listener()
+
+        async def _forever():
+            await asyncio.sleep(9999)
+
+        existing_task = asyncio.ensure_future(_forever())
+        listener._task = existing_task
+
+        await listener.async_start()
+
+        assert listener._task is existing_task
+        existing_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await existing_task
+
+    @pytest.mark.asyncio
+    async def test_async_start_starts_new_task_after_previous_done(self):
+        """A start after the previous task finished must still start a new one."""
+        listener, callback = self._make_listener()
+
+        async def _noop():
+            return
+
+        done_task = asyncio.ensure_future(_noop())
+        await done_task
+        listener._task = done_task
+
+        await listener.async_start()
+
+        assert listener._task is not done_task
+        listener._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await listener._task
+
+    @pytest.mark.asyncio
     async def test_listen_loop_reconnects_on_error(self):
         """_listen_loop retries after _connect_and_listen raises, then stops."""
         listener, callback = self._make_listener()

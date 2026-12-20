@@ -153,7 +153,14 @@ class RemootioEventListener:
         return asyncio.get_running_loop().time() - self._last_activity
 
     async def async_start(self) -> None:
-        """Start the background listener task."""
+        """Start the background listener task.
+
+        No-op if a task is already running — guards against a caller
+        restarting the listener while a previous start is still live,
+        which would otherwise leave the first task orphaned.
+        """
+        if self._task is not None and not self._task.done():
+            return
         self._stop_event.clear()
         self._task = asyncio.ensure_future(self._listen_loop())
 

@@ -389,6 +389,33 @@ class TestEventListenerLifecycle:
         mock_coordinator._listener = None
         await mock_coordinator.async_stop_event_listener()  # must not raise
 
+    @pytest.mark.asyncio
+    async def test_shutdown_stops_listener_and_latches(self, mock_coordinator):
+        """async_shutdown_event_listener stops the listener and sets _shutdown."""
+        mock_listener = MagicMock()
+        mock_listener.async_stop = AsyncMock()
+        mock_coordinator._listener = mock_listener
+
+        await mock_coordinator.async_shutdown_event_listener()
+
+        mock_listener.async_stop.assert_awaited_once()
+        assert mock_coordinator._shutdown is True
+
+    @pytest.mark.asyncio
+    async def test_start_is_noop_after_shutdown(self, mock_coordinator):
+        """A start call after shutdown (e.g. a straggling command `finally`)
+        must not resurrect the listener — this is the orphan-listener fix
+        for GH issue #10."""
+        mock_coordinator._shutdown = True
+
+        with patch(
+            "custom_components.remootio.coordinator.RemootioEventListener",
+        ) as mock_cls:
+            await mock_coordinator.async_start_event_listener()
+
+        mock_cls.assert_not_called()
+        assert mock_coordinator._listener is None
+
 
 class TestHandleEventStateChange:
     """Tests for the real-time event callback."""
