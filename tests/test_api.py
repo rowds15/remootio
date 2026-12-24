@@ -393,12 +393,15 @@ class TestRemootioEventListener:
         assert listener.connected is False
 
     @pytest.mark.asyncio
-    async def test_watchdog_sends_app_level_ping(self):
-        """The watchdog sends Remootio PING frames while the connection is active."""
+    async def test_watchdog_sends_encrypted_query_keepalive(self):
+        """The watchdog keepalive is an encrypted QUERY (not a PING), so each
+        keepalive also re-syncs the door state."""
         listener, _ = self._make_listener()
         listener._PING_INTERVAL = 0
         listener._ACTIVITY_TIMEOUT = 9999
         listener._last_activity = asyncio.get_running_loop().time()
+        listener._session_key_hex = TEST_SECRET_KEY
+        listener._last_action_id = 0
         ws_mock = AsyncMock()
 
         task = asyncio.ensure_future(listener._keepalive_watchdog(ws_mock))
@@ -407,7 +410,14 @@ class TestRemootioEventListener:
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
-        ws_mock.send.assert_awaited_with(json.dumps({"type": "PING"}))
+        assert ws_mock.send.await_count >= 1
+        for i, c in enumerate(ws_mock.send.await_args_list, start=1):
+            sent = json.loads(c.args[0])
+            assert sent["type"] == "ENCRYPTED"
+            assert sent != {"type": "PING"}
+            assert decrypt_frame(sent["data"], TEST_SECRET_KEY) == {
+                "action": {"type": "QUERY", "id": i}
+            }
         ws_mock.close.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -425,12 +435,13 @@ class TestRemootioEventListener:
         ws_mock.send.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_watchdog_closes_connection_on_ping_send_failure(self):
-        """A failed PING send closes the connection instead of leaking the error."""
+    async def test_watchdog_closes_connection_on_query_send_failure(self):
+        """A failed keepalive QUERY send closes the connection instead of leaking the error."""
         listener, _ = self._make_listener()
         listener._PING_INTERVAL = 0
         listener._ACTIVITY_TIMEOUT = 9999
         listener._last_activity = asyncio.get_running_loop().time()
+        listener._session_key_hex = TEST_SECRET_KEY
         ws_mock = AsyncMock()
         ws_mock.send = AsyncMock(side_effect=OSError("broken pipe"))
 
@@ -439,8 +450,8 @@ class TestRemootioEventListener:
         ws_mock.close.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_watchdog_ping_send_hang_is_bounded_and_aborts(self):
-        """A PING send that never returns (half-open TCP: the local socket
+    async def test_watchdog_query_send_hang_is_bounded_and_aborts(self):
+        """A keepalive QUERY send that never returns (half-open TCP: the local socket
         accepts the write but the peer is gone) must not wedge the watchdog
         forever. It has to time out and force the connection closed so the
         read loop it guards can't be left hanging indefinitely too."""
@@ -449,6 +460,7 @@ class TestRemootioEventListener:
         listener._ACTIVITY_TIMEOUT = 9999
         listener._IO_TIMEOUT = 0.01
         listener._last_activity = asyncio.get_running_loop().time()
+        listener._session_key_hex = TEST_SECRET_KEY
 
         async def _hang(*args, **kwargs):
             await asyncio.sleep(9999)
@@ -670,3 +682,161 @@ class TestRemootioEventListener:
         await listener._listen_loop()
 
         assert call_count == 3
+
+
+class TestListenerQueryActionIds:
+    """Action ids, on-demand QUERY, and the lost-event regression."""
+
+    _helpers = TestRemootioEventListener()
+
+    def _auth_response(self, initial_action_id: int) -> str:
+        challenge_payload = {
+            "challenge": {
+                "sessionKey": b64encode(bytes.fromhex(TEST_SECRET_KEY)).decode(),
+                "initialActionId": initial_action_id,
+            }
+        }
+        enc = encrypt_frame(challenge_payload, TEST_SECRET_KEY, TEST_AUTH_KEY)
+        return json.dumps({
+            "type": "ENCRYPTED",
+            "data": {"iv": enc["iv"], "payload": enc["payload"]},
+            "mac": enc["mac"],
+        })
+
+    @staticmethod
+    def _sent_query_ids(ws_mock) -> list[int]:
+        ids = []
+        for c in ws_mock.send.await_args_list:
+            frame = json.loads(c.args[0])
+            if frame.get("type") != "ENCRYPTED":
+                continue
+            action = decrypt_frame(frame["data"], TEST_SECRET_KEY)["action"]
+            assert action["type"] == "QUERY"
+            ids.append(action["id"])
+        return ids
+
+    @pytest.mark.parametrize("initial", [41, 0x7FFFFFFE])
+    @pytest.mark.asyncio
+    async def test_action_ids_increment_across_handshake_and_keepalive(self, initial):
+        """Handshake QUERY uses initialActionId + 1, and each later keepalive
+        QUERY (and on-demand QUERY) uses lastActionId + 1, mod 0x7FFFFFFF."""
+        listener, _ = self._helpers._make_listener()
+        listener._PING_INTERVAL = 0
+        listener._ACTIVITY_TIMEOUT = 9999
+
+        gate = asyncio.Event()
+
+        class _BlockingIter:
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                await gate.wait()
+                raise StopAsyncIteration
+
+        ws_mock = AsyncMock()
+        ws_mock.send = AsyncMock()
+        ws_mock.recv = AsyncMock(return_value=self._auth_response(initial))
+        ws_mock.__aiter__ = MagicMock(return_value=_BlockingIter())
+
+        with patch(
+            "custom_components.remootio.api.websockets.connect",
+            return_value=self._helpers._make_connect_ctx(ws_mock),
+        ):
+            task = asyncio.ensure_future(listener._connect_and_listen())
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert await listener.async_request_query() is True
+            for _ in range(20):
+                await asyncio.sleep(0)
+            gate.set()
+            await task
+
+        ids = self._sent_query_ids(ws_mock)
+        assert len(ids) >= 3  # handshake + ≥1 keepalive + on-demand
+        expected = [(initial + n) % 0x7FFFFFFF for n in range(1, len(ids) + 1)]
+        assert ids == expected
+        # Live-session state is cleared once disconnected.
+        assert listener._websocket is None
+        assert listener._session_key_hex is None
+
+    @pytest.mark.asyncio
+    async def test_request_query_returns_false_when_disconnected(self):
+        listener, _ = self._helpers._make_listener()
+        assert listener.connected is False
+        assert await listener.async_request_query() is False
+
+    @pytest.mark.asyncio
+    async def test_request_query_returns_false_when_send_fails(self):
+        listener, _ = self._helpers._make_listener()
+        ws_mock = AsyncMock()
+        ws_mock.send = AsyncMock(side_effect=OSError("broken pipe"))
+        listener._connected = True
+        listener._websocket = ws_mock
+        listener._session_key_hex = TEST_SECRET_KEY
+
+        assert await listener.async_request_query() is False
+
+    @pytest.mark.asyncio
+    async def test_request_query_returns_false_when_send_hangs(self):
+        listener, _ = self._helpers._make_listener()
+        listener._IO_TIMEOUT = 0.01
+
+        async def _hang(*args, **kwargs):
+            await asyncio.sleep(9999)
+
+        ws_mock = AsyncMock()
+        ws_mock.send = _hang
+        listener._connected = True
+        listener._websocket = ws_mock
+        listener._session_key_hex = TEST_SECRET_KEY
+
+        assert await asyncio.wait_for(listener.async_request_query(), timeout=2) is False
+
+    @pytest.mark.asyncio
+    async def test_lost_state_change_corrected_by_later_query(self):
+        """Regression (2026-12-24): after a command, the handshake QUERY says
+        "open" (door still moving), the "closed" StateChange is lost, and the
+        state must still end up "closed" once a later QUERY response arrives."""
+        states = []
+
+        async def _cb(state):
+            states.append(state)
+
+        listener, _ = self._helpers._make_listener(_cb)
+        frames = [
+            self._helpers._make_query_response_frame("open"),
+            # ... the "closed" StateChange event never arrives ...
+            self._helpers._make_query_response_frame("closed"),
+        ]
+        ws_mock = self._helpers._make_ws_mock(frames)
+
+        with patch(
+            "custom_components.remootio.api.websockets.connect",
+            return_value=self._helpers._make_connect_ctx(ws_mock),
+        ):
+            await listener._connect_and_listen()
+
+        assert states == ["open", "closed"]
+
+    @pytest.mark.asyncio
+    async def test_logs_skipped_and_accepted_state_change(self):
+        listener, _ = self._helpers._make_listener()
+        listener._last_event_cnt = 10
+        frames = [
+            self._helpers._make_state_change_frame("closed", cnt=9),
+            self._helpers._make_state_change_frame("closed", cnt=11),
+            self._helpers._make_query_response_frame("closed"),
+        ]
+        ws_mock = self._helpers._make_ws_mock(frames)
+
+        with patch(
+            "custom_components.remootio.api.websockets.connect",
+            return_value=self._helpers._make_connect_ctx(ws_mock),
+        ), patch("custom_components.remootio.api._LOGGER") as mock_logger:
+            await listener._connect_and_listen()
+
+        msgs = [c.args[0] for c in mock_logger.debug.call_args_list]
+        assert any("skipped StateChange" in m for m in msgs)
+        assert any("accepted StateChange" in m for m in msgs)
+        assert any("response: state=" in m for m in msgs)
