@@ -15,6 +15,8 @@ Complete Home Assistant integration for Remootio garage door controllers with UI
 - Persistent authenticated WebSocket connection receives `StateChange` events instantly — no polling delay
 - Automatic reconnection with exponential backoff (5 s → 10 s → … → 60 s cap)
 - Replayed events from the device's 100-event buffer are deduplicated by event counter
+- Keepalive is a state `QUERY` every 45 s, so even a lost `StateChange` event can't leave the door state stale for more than ~45 s
+- After every open/close/toggle command, a one-shot re-check ~30 s later confirms the door's settled state
 - Falls back to 30-second polling only when the event listener is not connected
 
 ### Modern Integration
@@ -221,10 +223,11 @@ After updating integration files on disk, Home Assistant must be **fully restart
 
 The integration maintains a persistent WebSocket connection that receives `StateChange` events in real time. If the connection drops, it reconnects automatically with exponential backoff — door state should update within seconds of a reconnect.
 
-When the event listener is connected, the integration operates as pure push (`local_push`) with **no polling**. 30-second polling only activates as a fallback if the listener is not running (e.g., immediately after HA starts before the first connection is established, or during a reconnect window).
+When the event listener is connected, the integration operates as push (`local_push`) with **no separate polling connection** — instead the listener's 45 s keepalive is a state `QUERY` on the live connection, which re-syncs the door state even if a pushed event was lost. A further one-shot re-check runs ~30 s after every command, once the door has finished moving. 30-second polling only activates as a fallback if the listener is not running (e.g., immediately after HA starts before the first connection is established, or during a reconnect window).
 
 If state stops updating:
 - Check Home Assistant logs for `remootio` — reconnect attempts are logged at warning level
+- Enable debug logging (see below) to see every QUERY response and every accepted or skipped `StateChange` event (with its event counter), which shows why an update was missed
 - Verify the Remootio device is online and reachable on port 8080
 - If the issue persists after several minutes, restart Home Assistant and remove/re-add the integration
 
@@ -251,11 +254,12 @@ logger:
 - HMAC-SHA256 authentication
 - Challenge-response authentication flow with per-session encryption keys
 - WebSocket protocol-level ping disabled — the Remootio device does not respond to pings
-- Application-level `PING` frame sent every 45 s to keep the device session alive; a watchdog force-closes the connection if nothing is received for 90 s, so a silently-dropped connection triggers a reconnect instead of hanging
+- Encrypted `QUERY` sent every 45 s as the keepalive (instead of the app-level `PING`), so each keepalive also re-syncs the door state; a watchdog force-closes the connection if nothing is received for 90 s, so a silently-dropped connection triggers a reconnect instead of hanging
 
 ### Connection Model
 - `local_push`: persistent authenticated WebSocket connection receives `StateChange` events in real time
-- When event listener is active, no polling occurs — the integration is pure push
+- When event listener is active, no separate polling connection is opened — state arrives via pushed events plus the listener's own keepalive QUERYs
+- After a command, the listener's reconnect QUERY may report the in-transit state; a settle re-check ~30 s later (QUERY on the listener, or a poll if it is down) confirms the final state
 - 30-second polling activates only as a fallback when the listener is not connected
 - Trigger commands (open/close/toggle) temporarily pause the listener to get exclusive WebSocket access, then restart it
 

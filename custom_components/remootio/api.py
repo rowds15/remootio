@@ -107,13 +107,24 @@ class RemootioEventListener:
     The Remootio device does not answer WebSocket protocol-level ping frames,
     so ``ping_interval`` is disabled (enabling it makes the ``websockets``
     library declare a perfectly healthy connection dead every ping_timeout
-    seconds).  Instead the listener sends the device's own application-level
-    ``PING`` frame periodically to keep the session alive, and a watchdog
-    force-closes the connection if nothing at all — not even a reply — has
-    been heard for too long, so a silently-dropped TCP connection (e.g. a
-    Wi-Fi blip) can't block the read loop forever.  On every (re)connect the
-    listener sends a QUERY so state changes that happened while disconnected
-    are picked up immediately.
+    seconds).  Instead the listener sends an encrypted ``QUERY`` every
+    ``_PING_INTERVAL`` seconds as its keepalive, and a watchdog force-closes
+    the connection if nothing at all — not even a reply — has been heard for
+    too long, so a silently-dropped TCP connection (e.g. a Wi-Fi blip) can't
+    block the read loop forever.
+
+    A QUERY (rather than the device's app-level ``PING``) is used because
+    its response carries the current door state, which the read loop passes
+    to *on_state_change*.  So every keepalive also re-syncs state, bounding
+    how long a lost/dropped ``StateChange`` event can leave HA stale to about
+    ``_PING_INTERVAL`` seconds.  (A PING's PONG kept the connection looking
+    healthy while never re-checking the door — see the 2026-12-24 incident
+    where HA showed "open" for ~9 hours after the door closed.)
+
+    On every (re)connect the listener also sends a QUERY so state changes
+    that happened while disconnected are picked up immediately.  Action ids
+    follow the device rule of ``lastActionId + 1`` (mod 0x7FFFFFFF), starting
+    from the auth handshake's ``initialActionId``.
     """
 
     _BACKOFF_INITIAL = 5
@@ -134,6 +145,12 @@ class RemootioEventListener:
         self._last_event_cnt: int = -1
         self._connected = False
         self._last_activity: float = 0.0
+        # Live-session state, set while connected and cleared in
+        # _connect_and_listen's `finally` — lets async_request_query send on
+        # the existing connection (the device only accepts one at a time).
+        self._websocket = None
+        self._session_key_hex: str | None = None
+        self._last_action_id: int = 0
 
     @property
     def connected(self) -> bool:
@@ -151,6 +168,44 @@ class RemootioEventListener:
         connected, should check this too.
         """
         return asyncio.get_running_loop().time() - self._last_activity
+
+    async def async_request_query(self) -> bool:
+        """Send a QUERY on the live connection to re-sync the door state.
+
+        The response is delivered to *on_state_change* by the read loop.
+        Returns True if the QUERY was sent, False (without raising) if there
+        is no live connection or the send failed — callers should fall back
+        to another way of refreshing state in that case.
+        """
+        websocket = self._websocket
+        if not self._connected or websocket is None or self._session_key_hex is None:
+            return False
+        try:
+            await self._async_send_query(websocket)
+        except Exception as err:  # noqa: BLE001 — must never raise to caller
+            _LOGGER.debug(
+                "On-demand QUERY to %s failed: %s", self._api.host, err
+            )
+            return False
+        return True
+
+    async def _async_send_query(self, websocket) -> None:
+        """Send an encrypted QUERY with the next action id, bounded by _IO_TIMEOUT.
+
+        Remootio requires each action id to be ``lastActionId + 1`` (mod
+        0x7FFFFFFF); ``_last_action_id`` starts at the auth handshake's
+        ``initialActionId`` and is advanced here for every QUERY.
+        """
+        self._last_action_id = (self._last_action_id + 1) % 0x7FFFFFFF
+        query_payload = {"action": {"type": "QUERY", "id": self._last_action_id}}
+        await asyncio.wait_for(
+            websocket.send(
+                build_encrypted_message(
+                    query_payload, self._session_key_hex, self._api._api_auth_key
+                )
+            ),
+            timeout=self._IO_TIMEOUT,
+        )
 
     async def async_start(self) -> None:
         """Start the background listener task.
@@ -206,33 +261,26 @@ class RemootioEventListener:
                 websocket
             )
             _LOGGER.debug("Event listener authenticated to %s", self._api.host)
+            self._session_key_hex = session_key_hex
+            self._last_action_id = initial_action_id
+            self._websocket = websocket
 
-            # Query current state so changes that happened while the listener
-            # was disconnected (e.g. during a TRIGGER command) are not missed.
-            query_payload = {
-                "action": {
-                    "type": "QUERY",
-                    "id": (initial_action_id + 1) % 0x7FFFFFFF,
-                }
-            }
-            # No watchdog is running yet at this point (it starts below),
-            # so this send has nothing else bounding it — a half-open
-            # connection here would wedge the reconnect loop before it even
-            # gets a chance to run one.
-            await asyncio.wait_for(
-                websocket.send(
-                    build_encrypted_message(
-                        query_payload, session_key_hex, self._api._api_auth_key
-                    )
-                ),
-                timeout=self._IO_TIMEOUT,
-            )
-
-            loop = asyncio.get_running_loop()
-            self._last_activity = loop.time()
-            watchdog_task = asyncio.ensure_future(self._keepalive_watchdog(websocket))
-            self._connected = True
+            watchdog_task: asyncio.Task | None = None
             try:
+                # Query current state so changes that happened while the
+                # listener was disconnected (e.g. during a TRIGGER command)
+                # are not missed.  No watchdog is running yet at this point
+                # (it starts below), so this send relies on _IO_TIMEOUT alone
+                # — a half-open connection here would otherwise wedge the
+                # reconnect loop before it even gets a chance to run one.
+                await self._async_send_query(websocket)
+
+                loop = asyncio.get_running_loop()
+                self._last_activity = loop.time()
+                watchdog_task = asyncio.ensure_future(
+                    self._keepalive_watchdog(websocket)
+                )
+                self._connected = True
                 async for raw in websocket:
                     self._last_activity = loop.time()
                     frame = json.loads(raw)
@@ -246,6 +294,13 @@ class RemootioEventListener:
                     response = decrypted.get("response")
                     if response is not None:
                         state = response.get("state")
+                        _LOGGER.debug(
+                            "Remootio %s %s response: state=%s success=%s",
+                            self._api.host,
+                            response.get("type"),
+                            state,
+                            response.get("success"),
+                        )
                         if state and state != "no sensor":
                             await self._on_state_change(state)
                         continue
@@ -261,24 +316,45 @@ class RemootioEventListener:
                     cnt = event.get("cnt", -1)
                     # Skip replayed events; large backward jump means device restarted.
                     if cnt <= self._last_event_cnt and (self._last_event_cnt - cnt) < 50:
+                        _LOGGER.debug(
+                            "Remootio %s skipped StateChange state=%s cnt=%s "
+                            "(last seen cnt=%s)",
+                            self._api.host,
+                            state,
+                            cnt,
+                            self._last_event_cnt,
+                        )
                         continue
 
+                    _LOGGER.debug(
+                        "Remootio %s accepted StateChange state=%s cnt=%s "
+                        "(last seen cnt=%s)",
+                        self._api.host,
+                        state,
+                        cnt,
+                        self._last_event_cnt,
+                    )
                     self._last_event_cnt = cnt
                     await self._on_state_change(state)
             finally:
                 self._connected = False
-                watchdog_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await watchdog_task
+                self._websocket = None
+                self._session_key_hex = None
+                if watchdog_task is not None:
+                    watchdog_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await watchdog_task
 
     async def _keepalive_watchdog(self, websocket) -> None:
-        """Send application-level PINGs and force-close a silently-dead connection.
+        """Send keepalive QUERYs and force-close a silently-dead connection.
 
         The device doesn't answer protocol-level WebSocket pings, so this is
         the only way to detect a connection that has died without a clean
         TCP close (e.g. the network dropped out from under it).  Any inbound
-        traffic — including the device's own PONG reply — resets the
-        activity clock via ``_connect_and_listen``'s read loop.
+        traffic — including the QUERY response — resets the activity clock
+        via ``_connect_and_listen``'s read loop, and the QUERY response's
+        state is passed to *on_state_change*, so each keepalive also re-syncs
+        the door state (max staleness ≈ ``_PING_INTERVAL``).
         """
         loop = asyncio.get_running_loop()
         while True:
@@ -293,12 +369,9 @@ class RemootioEventListener:
                 await self._force_close(websocket)
                 return
             try:
-                await asyncio.wait_for(
-                    websocket.send(json.dumps({"type": "PING"})),
-                    timeout=self._IO_TIMEOUT,
-                )
+                await self._async_send_query(websocket)
             except Exception:
-                # Failed OR stuck PING send means the connection is broken —
+                # Failed OR stuck QUERY send means the connection is broken —
                 # force it closed so the read loop unblocks and the
                 # reconnect loop takes over.
                 await self._force_close(websocket)
@@ -311,7 +384,7 @@ class RemootioEventListener:
         into its send buffer even though nothing ever reaches or comes back
         from the peer — can make a graceful ``close()`` hang exactly the way
         ``send()`` does, since closing writes a frame too and waits for the
-        peer's reply.  Bound it with the same timeout as PING, and if even
+        peer's reply.  Bound it with the same timeout as the keepalive QUERY, and if even
         that doesn't return in time, abort the transport directly — a local,
         synchronous operation that can't block on the network — rather than
         leave the watchdog (and the read loop it exists to unblock) stuck

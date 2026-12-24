@@ -68,6 +68,14 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
     # case where it hasn't.
     _STALE_LISTENER_SECONDS = 90
 
+    # Delay before the one-shot state re-check after an exclusive command.
+    # The listener's reconnect QUERY runs while the door is still moving, so
+    # it reports the in-transit state; door travel is ~15-20s, so by this
+    # point the door should have settled.  Without this, a lost StateChange
+    # event left HA showing the in-transit state (see the settle-check notes
+    # on _async_send_exclusive).
+    _SETTLE_CHECK_SECONDS = 30
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -98,6 +106,8 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         # leaving an orphan that locks out the real listener on devices
         # that only accept a single WebSocket connection.
         self._shutdown = False
+        # Pending post-command settle re-check (see _schedule_settle_check).
+        self._settle_task: asyncio.Task | None = None
 
     @property
     def host(self) -> str:
@@ -143,7 +153,49 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         ``_shutdown`` field for why that matters.
         """
         self._shutdown = True
+        self._cancel_settle_check()
         await self.async_stop_event_listener()
+
+    def _cancel_settle_check(self) -> None:
+        """Cancel a pending post-command settle re-check, if any."""
+        if self._settle_task is not None and not self._settle_task.done():
+            self._settle_task.cancel()
+        self._settle_task = None
+
+    def _schedule_settle_check(self) -> None:
+        """Schedule one state re-check ``_SETTLE_CHECK_SECONDS`` from now.
+
+        Replaces any already-pending check, so only the latest command's
+        settle check runs.
+        """
+        self._cancel_settle_check()
+        if self._shutdown:
+            return
+        self._settle_task = asyncio.ensure_future(self._async_settle_check())
+
+    async def _async_settle_check(self) -> None:
+        """Re-query the door once it has had time to finish moving.
+
+        Prefers a QUERY on the live listener connection (its response flows
+        through ``_handle_event_state_change``); if the listener isn't
+        connected or the send fails, falls back to a coordinator refresh,
+        which polls over a fresh connection when the listener is down.
+        """
+        await asyncio.sleep(self._SETTLE_CHECK_SECONDS)
+        if self._shutdown:
+            return
+        listener = self._listener
+        sent = False
+        if listener is not None:
+            sent = await listener.async_request_query()
+        if sent:
+            _LOGGER.debug("Settle check: sent QUERY to %s", self.api.host)
+            return
+        _LOGGER.debug(
+            "Settle check: listener QUERY unavailable for %s — requesting refresh",
+            self.api.host,
+        )
+        await self.async_request_refresh()
 
     async def _handle_event_state_change(self, state: str) -> None:
         """Handle a real-time StateChange event from the listener."""
@@ -178,7 +230,13 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         Skips the network call while the event listener holds a live,
         recently-active connection: the device only accepts one WebSocket
         connection at a time, so opening a second connection for polling
-        would time out while the listener holds the persistent one.  When
+        would time out while the listener holds the persistent one.  Skipping
+        is safe because the listener itself re-checks the state: its
+        keepalive is a QUERY every ``_PING_INTERVAL`` (45s) whose response
+        updates the state, so even a lost StateChange event can't leave the
+        state stale for longer than that.  (Before this, the keepalive was a
+        PING whose PONG kept ``seconds_idle`` low while nothing re-checked
+        the door, so a single lost event froze the state indefinitely.)  When
         the listener is down, reconnecting, or reports connected but hasn't
         received anything in over ``_STALE_LISTENER_SECONDS`` (a half-open
         TCP connection can leave ``connected`` stuck True long after it's
@@ -260,22 +318,28 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         WebSocket access — the device rejects a second concurrent connection.
         Holds ``_command_lock`` for the same reason against the poller, and
         to serialize overlapping command calls (e.g. a rapid double press)
-        so they can't both try to stop/restart the listener at once.  No
-        explicit refresh is needed: the restarted listener queries the door
-        state as part of its connect handshake, which both syncs any change
-        caused by the command and avoids a polling connection racing the
-        listener's reconnect.
+        so they can't both try to stop/restart the listener at once.
+
+        The restarted listener queries the door state as part of its connect
+        handshake, but that runs while the door is still moving, so it
+        reports the in-transit state.  The final state normally arrives as a
+        pushed StateChange event; in case that event is lost, a one-shot
+        settle check re-queries ``_SETTLE_CHECK_SECONDS`` later (and the
+        listener's keepalive QUERY is a further backstop).  Any pending
+        settle check from an earlier command is cancelled first.
         """
         result: dict | None = None
+        self._cancel_settle_check()
         async with self._command_lock:
             await self.async_stop_event_listener()
             try:
                 result = await self.api.async_send_command(command_type, relay_number)
             finally:
                 await self.async_start_event_listener()
+                self._schedule_settle_check()
 
         # The response is otherwise unused (fire-and-forget) — the listener's
-        # reconnect QUERY is what syncs door state — but a device-side
+        # QUERYs and the settle check are what sync door state — but a device-side
         # rejection or dropped response would otherwise fail completely
         # silently.
         if result is None:

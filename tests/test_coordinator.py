@@ -1,13 +1,34 @@
 """Tests for custom_components.remootio.coordinator."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+import pytest_asyncio
 
 from custom_components.remootio.coordinator import RemootioCoordinator
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from tests.conftest import TEST_HOST, make_query_response
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _cancel_pending_settle_checks(request):
+    """Don't leak post-command settle-check tasks past a test."""
+    coordinator = (
+        request.getfixturevalue("mock_coordinator")
+        if "mock_coordinator" in request.fixturenames
+        else None
+    )
+    yield
+    if coordinator is None:
+        return
+    task = coordinator._settle_task
+    if task is not None and not task.done():
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 class TestAsyncUpdateData:
@@ -487,3 +508,134 @@ class TestDeviceInfo:
         assert info["name"] == "Test Garage"
         assert info["manufacturer"] == "Remootio"
         assert info["model"] == "Garage Door Controller"
+
+
+def _make_cmd_listener(request_query_result=True):
+    listener = MagicMock()
+    listener.async_start = AsyncMock()
+    listener.async_stop = AsyncMock()
+    listener.async_request_query = AsyncMock(return_value=request_query_result)
+    return listener
+
+
+class TestSettleCheck:
+    """One-shot state re-check after an exclusive command (2026-12-24 fix)."""
+
+    @pytest.mark.parametrize("method_name", ["async_trigger", "async_open", "async_close"])
+    @pytest.mark.asyncio
+    async def test_settle_check_scheduled_and_queries_listener(self, mock_coordinator, method_name):
+        mock_coordinator._SETTLE_CHECK_SECONDS = 0
+        mock_coordinator.api.async_send_command = AsyncMock(return_value=None)
+        listener = _make_cmd_listener(True)
+        mock_coordinator._listener = listener
+        mock_coordinator.async_request_refresh = AsyncMock()
+
+        await getattr(mock_coordinator, method_name)(1)
+
+        task = mock_coordinator._settle_task
+        assert task is not None
+        await task
+        listener.async_request_query.assert_awaited_once()
+        mock_coordinator.async_request_refresh.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_settle_check_waits_settle_delay(self, mock_coordinator):
+        mock_coordinator.api.async_send_command = AsyncMock(return_value=None)
+        listener = _make_cmd_listener(True)
+        mock_coordinator._listener = listener
+
+        with patch("custom_components.remootio.coordinator.asyncio.sleep", new=AsyncMock()) as mock_sleep:
+            await mock_coordinator.async_close(1)
+            await mock_coordinator._settle_task
+
+        mock_sleep.assert_awaited_once_with(mock_coordinator._SETTLE_CHECK_SECONDS)
+        assert 20 < mock_coordinator._SETTLE_CHECK_SECONDS <= 60
+
+    @pytest.mark.asyncio
+    async def test_settle_check_falls_back_to_refresh(self, mock_coordinator):
+        mock_coordinator._SETTLE_CHECK_SECONDS = 0
+        mock_coordinator.api.async_send_command = AsyncMock(return_value=None)
+        listener = _make_cmd_listener(False)
+        mock_coordinator._listener = listener
+        mock_coordinator.async_request_refresh = AsyncMock()
+
+        await mock_coordinator.async_close(1)
+        await mock_coordinator._settle_task
+
+        listener.async_request_query.assert_awaited_once()
+        mock_coordinator.async_request_refresh.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_new_command_cancels_pending_settle_check(self, mock_coordinator):
+        mock_coordinator.api.async_send_command = AsyncMock(return_value=None)
+        listener = _make_cmd_listener(True)
+        mock_coordinator._listener = listener
+
+        await mock_coordinator.async_open(1)
+        first = mock_coordinator._settle_task
+        await mock_coordinator.async_close(1)
+        second = mock_coordinator._settle_task
+
+        await asyncio.sleep(0)
+        assert first.cancelled()
+        assert second is not first and not second.done()
+        listener.async_request_query.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_shutdown_cancels_pending_settle_check(self, mock_coordinator):
+        mock_coordinator.api.async_send_command = AsyncMock(return_value=None)
+        listener = _make_cmd_listener(True)
+        mock_coordinator._listener = listener
+        mock_coordinator.async_request_refresh = AsyncMock()
+
+        await mock_coordinator.async_trigger(1)
+        task = mock_coordinator._settle_task
+
+        await mock_coordinator.async_shutdown_event_listener()
+        await asyncio.sleep(0)
+
+        assert task.cancelled()
+        assert mock_coordinator._settle_task is None
+        listener.async_request_query.assert_not_awaited()
+        mock_coordinator.async_request_refresh.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_regression_lost_state_change_ends_closed(self, mock_coordinator):
+        """2026-12-24: close_cover → listener's handshake QUERY says "open"
+        (door still moving) → the "closed" StateChange is lost → the settle
+        QUERY's "closed" response must still correct the state."""
+        mock_coordinator._SETTLE_CHECK_SECONDS = 0
+        mock_coordinator._previous_states = {1: "open"}
+        mock_coordinator.data = {1: "open"}
+        mock_coordinator.api.async_send_command = AsyncMock(
+            return_value={"response": {"success": True}}
+        )
+        listener = _make_cmd_listener()
+
+        async def _restart():
+            # Handshake QUERY response while the door is still in transit.
+            await mock_coordinator._handle_event_state_change("open")
+
+        async def _settle_query():
+            # The device answers the settle QUERY with the settled state.
+            await mock_coordinator._handle_event_state_change("closed")
+            return True
+
+        listener.async_start = AsyncMock(side_effect=_restart)
+        listener.async_request_query = AsyncMock(side_effect=_settle_query)
+        mock_coordinator._listener = listener
+
+        with patch("custom_components.remootio.coordinator.async_dispatcher_send") as mock_send:
+            await mock_coordinator.async_close(1)
+            assert mock_coordinator.data[1] == "open"
+            # ... no StateChange event ever arrives ...
+            await mock_coordinator._settle_task
+
+        assert mock_coordinator.data[1] == "closed"
+        assert mock_coordinator._previous_states[1] == "closed"
+        mock_send.assert_called_once_with(
+            mock_coordinator.hass,
+            f"remootio_state_changed_{TEST_HOST}_ch1",
+            "open",
+            "closed",
+        )
