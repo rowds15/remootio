@@ -1,0 +1,64 @@
+alias: Door left open alert
+description: Warns when the door has been open 5 min, 15 min, 30 min, 1 h, 4 h...
+triggers:
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 5
+    id: 5 minutes
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 15
+    id: 15 minutes
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 30
+    id: 30 minutes
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 1
+    id: 1 hour
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 4
+    id: 4 hours
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 8
+    id: 8 hours
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 24
+    id: 24 hours
+conditions: []
+actions:
+  - action: notify.mobile_app_YOUR_PHONE
+    metadata: {}
+    data:
+      title: Door left open!
+      message: The garage door has been open for {{ trigger.id }}!
+      data:
+        actions:
+          - action: Close_Door
+            title: Close door
+          - action: URI
+            title: HA Garage
+            uri: /lovelace/garatge
+          - action: URI
+            title: Open app
+            uri: app://com.remootio.app
+mode: queued
+

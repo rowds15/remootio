@@ -44,6 +44,187 @@
       "reconfigure_successful": "Reconfiguration successful."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Remootio options",
+        "description": "Active keys: {count}.",
+        "menu_options": {
+          "add_key": "Add a key",
+          "manage_key": "Manage a key",
+          "import_keys": "Import keys",
+          "done": "Close",
+          "log_mode": "Record of key changes"
+        }
+      },
+      "add_key": {
+        "title": "Add a key",
+        "description": "Enter the key number as shown in the Remootio app and the name of its holder. Every active key must have a different name.",
+        "data": {
+          "key_nr": "Key number",
+          "name": "Holder name"
+        },
+        "data_description": {
+          "key_nr": "From 0 to 254. Keys 0 and 1 are created by the Remootio app when it is first set up. Key 255 belongs to the API and is not managed here."
+        }
+      },
+      "manage_key": {
+        "title": "Manage a key",
+        "description": "Pick the key and what to do with it.",
+        "data": {
+          "key": "Key",
+          "action": "Action"
+        }
+      },
+      "rename": {
+        "title": "Change the name",
+        "description": "Key {key_nr}: {old_name}. Enter the new name and the reason for the change.",
+        "data": {
+          "name": "New name",
+          "reason": "Reason"
+        }
+      },
+      "reassign": {
+        "title": "Reassign the key",
+        "description": "Key {key_nr}: {old_name}. Enter the name of the new holder.",
+        "data": {
+          "name": "New holder"
+        }
+      },
+      "confirm_add": {
+        "title": "Confirm the new key",
+        "description": "Key {key_nr} will be saved with the name “{name}”. Events from now on will be recorded with this name.",
+        "data": {
+          "confirm": "I confirm the change",
+          "confirm_ledger": "I understand it cannot be deleted"
+        },
+        "data_description": {
+          "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+        }
+      },
+      "confirm_rename": {
+        "title": "Confirm the new name",
+        "description": "Key {key_nr}: “{old_name}” will be called “{name}”. Events from now on will be recorded with the new name. Earlier ones keep the name they had.",
+        "data": {
+          "confirm": "I confirm the change",
+          "confirm_ledger": "I understand it cannot be deleted"
+        },
+        "data_description": {
+          "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+        }
+      },
+      "confirm_reassign": {
+        "title": "Confirm the new holder",
+        "description": "Key {key_nr} goes from “{old_name}” to “{name}”. Events from now on will be recorded with the new name. Earlier ones keep the name they had.",
+        "data": {
+          "confirm": "I confirm the change",
+          "confirm_ledger": "I understand it cannot be deleted"
+        },
+        "data_description": {
+          "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+        }
+      },
+      "confirm_remove": {
+        "title": "Confirm the removal",
+        "description": "Key {key_nr} (“{old_name}”) will be removed from the list. Earlier events keep the name they had.",
+        "data": {
+          "confirm": "I confirm the change",
+          "confirm_ledger": "I understand it cannot be deleted"
+        },
+        "data_description": {
+          "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+        }
+      },
+      "import_keys": {
+        "title": "Import keys",
+        "description": "Paste one key per line in the form `number|name`, for example `5|Mother`. The keys are added to the list without sending anything to the external log, because they are assumed to be there already.",
+        "data": {
+          "keys_text": "Keys"
+        }
+      },
+      "import_confirm": {
+        "title": "Confirm the import",
+        "description": "New keys: {added_count}\n{added_list}\n\nAlready in the list: {unchanged_count}\n\nWith a different name (not changed): {conflict_count}\n{conflict_list}\n\nName already used by another key (not added): {clash_count}\n{clash_list}\n\nLines discarded: {rejected_count} {rejected_lines}",
+        "data": {
+          "confirm": "Import the new keys"
+        }
+      },
+      "log_mode": {
+        "title": "Record of key changes",
+        "description": "Where the changes of keys (added, renamed, reassigned or removed) are recorded. **None**: only the key list. **Local (SQLite)**: a database file inside Home Assistant; a management history, not tamper-proof evidence. **External (PostgreSQL)**: every device event and key change goes to a file that an external writer moves to a database; it can only be turned on while the writer confirms. {status} Changing this option reloads the integration.",
+        "data": {
+          "log_mode": "Record"
+        }
+      },
+      "mode_leave_external_1": {
+        "title": "Leaving the external log",
+        "description": "You are about to stop the external log. While it is off the external database will NOT receive events or key changes: its history will be incomplete and will not be traceable for that period. A mark with the mode change is written to the file the writer reads, so the gap can be explained, but nothing else is recorded there. Nothing already stored is deleted.",
+        "data": {
+          "confirm": "I understand the external history will be incomplete"
+        }
+      },
+      "mode_leave_external_2": {
+        "title": "Confirm leaving the external log",
+        "description": "Type **{word}** to confirm. Everything that happens from now on will not reach the external database until you turn it on again.",
+        "data": {
+          "word": "Confirmation word"
+        }
+      },
+      "mode_confirm_to_sqlite": {
+        "title": "Turn on the local database",
+        "description": "You are turning on a database: an SQLite file in the `remootio_events` folder of Home Assistant. It stores only key changes, grows over time, is included in Home Assistant backups and cannot be deleted from the interface. It is a management history: anyone with access to Home Assistant can edit the file, so it is not tamper-proof evidence.",
+        "data": {
+          "confirm": "I understand I am turning on a database"
+        }
+      },
+      "mode_confirm_from_sqlite": {
+        "title": "Leaving the local database",
+        "description": "The local history stops growing. It is not migrated or deleted: the file keeps everything recorded up to now.",
+        "data": {
+          "confirm": "I understand"
+        }
+      }
+    },
+    "error": {
+      "invalid_key_nr": "The key number must be between 0 and 254.",
+      "reserved_key": "Key 255 belongs to the API and cannot be managed.",
+      "key_exists": "This key is already in the list.",
+      "key_not_found": "This key is no longer in the list.",
+      "invalid_name": "The name is not valid: it needs 1 to 60 characters, without “|” or control characters.",
+      "duplicate_name": "Another active key already has this name.",
+      "same_name": "This is the name it already has.",
+      "invalid_reason": "Pick a reason.",
+      "confirm_required": "Tick the confirmation to continue.",
+      "event_log_unavailable": "The external log is not ready yet. Try again in a few seconds.",
+      "import_nothing": "No valid key was found.",
+      "unknown": "An unexpected error occurred.",
+      "writer_not_ready": "The writer has not confirmed recently. Start it and try again.",
+      "word_mismatch": "The word does not match.",
+      "mode_mark_failed": "The mode change could not be recorded, so nothing was changed. Try again."
+    }
+  },
+  "selector": {
+    "key_action": {
+      "options": {
+        "rename": "Change the name (same person)",
+        "reassign": "Reassign (another person)",
+        "remove": "Remove the key"
+      }
+    },
+    "rename_reason": {
+      "options": {
+        "mistake_correction": "Correction of a mistake",
+        "name_change": "Change of name"
+      }
+    },
+    "log_mode": {
+      "options": {
+        "none": "None (only the key list)",
+        "sqlite": "Local (SQLite database)",
+        "external": "External (PostgreSQL through the writer)"
+      }
+    }
+  },
   "entity": {
     "cover": {
       "channel_1": {
@@ -67,7 +248,225 @@
       },
       "last_closed_channel_1": {
         "name": "Last Closed Channel 1"
+      },
+      "external_log_status": {
+        "name": "External log writer",
+        "state": {
+          "ok": "Confirming",
+          "stale": "Not confirming",
+          "missing": "No confirmation"
+        }
+      },
+      "recent_operations": {
+        "name": "Recent operations"
       }
+    }
+  },
+  "issues": {
+    "writer_stale": {
+      "title": "The external log writer is not confirming",
+      "description": "The writer that moves the Remootio spool to the database has not confirmed recently (last confirmation: {last}). Events keep accumulating in the spool but are not reaching the database. Check the writer service."
+    },
+    "writer_quarantine": {
+      "title": "The external log writer has lines in quarantine",
+      "description": "The writer has {count} line(s) in quarantine because the database refused them. Review quarantine.jsonl on the writer host and move the file away once reviewed, so the count starts again."
+    },
+    "unknown_key_connected": {
+      "title": "A connection of key {key_nr} was detected and it has no known holder",
+      "description": "Press the button to add it, or remove the key in the Remootio app. The notice disappears when the key is added or removed.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Add key {key_nr}",
+            "description": "Enter the name of the holder of key {key_nr} as it should appear in the records.",
+            "data": {
+              "name": "Holder name",
+              "confirm": "I confirm the change",
+              "confirm_ledger": "I understand it cannot be deleted"
+            },
+            "data_description": {
+              "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "The name is not valid: it needs 1 to 60 characters, without “|” or control characters.",
+          "duplicate_name": "Another active key already has this name.",
+          "reserved_key": "Key 255 belongs to the API and cannot be managed.",
+          "key_exists": "This key is already in the list.",
+          "invalid_key_nr": "The key number is not valid.",
+          "confirm_required": "Tick the confirmation to continue.",
+          "event_log_unavailable": "The external log is not ready yet. Try again in a few seconds.",
+          "unknown": "An unexpected error occurred."
+        }
+      }
+    },
+    "unknown_key_relay_trigger": {
+      "title": "Key {key_nr} operated the door and has no known holder",
+      "description": "Press the button to add it, or remove the key in the Remootio app. The notice disappears when the key is added or removed.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Add key {key_nr}",
+            "description": "Enter the name of the holder of key {key_nr} as it should appear in the records.",
+            "data": {
+              "name": "Holder name",
+              "confirm": "I confirm the change",
+              "confirm_ledger": "I understand it cannot be deleted"
+            },
+            "data_description": {
+              "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "The name is not valid: it needs 1 to 60 characters, without “|” or control characters.",
+          "duplicate_name": "Another active key already has this name.",
+          "reserved_key": "Key 255 belongs to the API and cannot be managed.",
+          "key_exists": "This key is already in the list.",
+          "invalid_key_nr": "The key number is not valid.",
+          "confirm_required": "Tick the confirmation to continue.",
+          "event_log_unavailable": "The external log is not ready yet. Try again in a few seconds.",
+          "unknown": "An unexpected error occurred."
+        }
+      }
+    },
+    "unknown_key_permissions_changed": {
+      "title": "A permissions change of key {key_nr} was detected and it has no known holder",
+      "description": "Press the button to add it, or remove the key in the Remootio app. The notice disappears when the key is added or removed.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Add key {key_nr}",
+            "description": "Enter the name of the holder of key {key_nr} as it should appear in the records.",
+            "data": {
+              "name": "Holder name",
+              "confirm": "I confirm the change",
+              "confirm_ledger": "I understand it cannot be deleted"
+            },
+            "data_description": {
+              "confirm_ledger": "A row is added to the key ledger that cannot be deleted or modified. A mistake is corrected with another row, not by deleting it."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "The name is not valid: it needs 1 to 60 characters, without “|” or control characters.",
+          "duplicate_name": "Another active key already has this name.",
+          "reserved_key": "Key 255 belongs to the API and cannot be managed.",
+          "key_exists": "This key is already in the list.",
+          "invalid_key_nr": "The key number is not valid.",
+          "confirm_required": "Tick the confirmation to continue.",
+          "event_log_unavailable": "The external log is not ready yet. Try again in a few seconds.",
+          "unknown": "An unexpected error occurred."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "activity_relay_trigger": {
+      "message": "operated by {who} via ({via})"
+    },
+    "activity_unknown_key": {
+      "message": "an unknown key"
+    },
+    "activity_opened_without_key": {
+      "message": "opened without Remootio"
+    },
+    "activity_manual_button": {
+      "message": "manual button"
+    },
+    "activity_left_open": {
+      "message": "device still open"
+    },
+    "activity_left_open_for": {
+      "message": "device open for {duration}"
+    },
+    "duration_minute": {
+      "message": "{n} minute"
+    },
+    "duration_minutes": {
+      "message": "{n} minutes"
+    },
+    "duration_hour": {
+      "message": "{n} hour"
+    },
+    "duration_hours": {
+      "message": "{n} hours"
+    },
+    "duration_both": {
+      "message": "{hours} and {minutes}"
+    },
+    "card_opened_without_key": {
+      "message": "Opened without Remootio"
+    },
+    "card_manual_button": {
+      "message": "Manual button"
+    },
+    "card_left_open": {
+      "message": "Warning: left open"
+    },
+    "card_via": {
+      "message": "via {via}"
+    },
+    "card_key_master": {
+      "message": "Master key"
+    },
+    "card_key_guest": {
+      "message": "Guest key"
+    },
+    "card_key_api": {
+      "message": "API key"
+    },
+    "key_name_0": {
+      "message": "Administrator key"
+    },
+    "key_name_1": {
+      "message": "Guest key"
+    },
+    "key_name_other": {
+      "message": "Key {nr}"
+    },
+    "removed_title": {
+      "message": "Remootio: key removed"
+    },
+    "removed_known": {
+      "message": "Key {nr} ({name}) was removed on the device and deleted from the list."
+    },
+    "removed_unknown": {
+      "message": "Key {nr} (no known holder) was removed on the device."
+    },
+    "writer_ok": {
+      "message": "The writer confirmed {m} min ago."
+    },
+    "writer_stale": {
+      "message": "The writer has not confirmed for {m} min."
+    },
+    "writer_missing": {
+      "message": "The writer has never confirmed yet."
+    },
+    "confirm_word": {
+      "message": "DISABLE"
+    },
+    "card_duration": {
+      "message": "duration: {duration}"
+    },
+    "card_was_left_open": {
+      "message": "Was left open"
+    },
+    "activity_closed": {
+      "message": "open time: {duration}"
+    },
+    "duration_seconds": {
+      "message": "{n} seconds"
+    },
+    "card_since": {
+      "message": "Since {start}"
+    },
+    "card_more_than": {
+      "message": "more than {duration}"
+    },
+    "duration_second": {
+      "message": "{n} second"
     }
   }
 }

@@ -92,7 +92,7 @@ class TestAsyncStepUser:
             result = await flow.async_step_user(user_input)
 
         assert result["type"] == "create_entry"
-        flow.async_create_entry.assert_called_once_with(title="Test", data=user_input)
+        flow.async_create_entry.assert_called_once_with(title="Test", data=user_input, options={"log_mode": "none", "keys": {}})
 
     @pytest.mark.asyncio
     async def test_step_user_cannot_connect(self):

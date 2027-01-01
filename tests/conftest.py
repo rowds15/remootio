@@ -229,7 +229,25 @@ class _dt_util:
         return _dt.datetime.now(_dt.timezone.utc)
 
 _make_module("homeassistant.util", {})
-_make_module("homeassistant.util.dt", {"utcnow": _dt_util.utcnow})
+_make_module("homeassistant.util.dt", {"utcnow": _dt_util.utcnow, "as_local": lambda moment: moment})
+
+# --- additions for the registry features ---
+async def _async_get_translations(hass, language, category, integrations):
+    return {}
+
+_make_module("homeassistant.helpers.translation", {"async_get_translations": _async_get_translations})
+for _name in ("entity_registry", "issue_registry", "selector", "event"):
+    _mod = _make_module(f"homeassistant.helpers.{_name}", {
+        "async_get": MagicMock(), "async_create_issue": MagicMock(),
+        "async_delete_issue": MagicMock(), "async_track_time_interval": MagicMock(),
+        "IssueSeverity": MagicMock(), "__getattr__": lambda name: MagicMock(),
+    })
+    setattr(_STUBS["homeassistant.helpers"], _name, _mod)
+_make_module("homeassistant.components.repairs", {"RepairsFlow": object})
+_STUBS["homeassistant.config_entries"].OptionsFlow = object
+_STUBS["homeassistant.const"].EntityCategory = MagicMock()
+_STUBS["homeassistant.core"].Event = MagicMock
+_SensorDeviceClass.ENUM = "enum"
 
 # Install all stubs before any remootio imports
 sys.modules.update(_STUBS)

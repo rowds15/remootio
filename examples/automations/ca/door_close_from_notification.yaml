@@ -1,0 +1,27 @@
+alias: Tancar porta des de la notificació
+description: ''
+triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: Tancar_Porta
+actions:
+  - action: cover.close_cover
+    target:
+      entity_id: cover.YOUR_DOOR
+  - wait_template: '{{ is_state(''cover.YOUR_DOOR'', ''closed'') }}'
+    timeout: '00:01:00'
+    continue_on_timeout: true
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: cover.YOUR_DOOR
+            state: open
+        sequence:
+          - action: notify.mobile_app_YOUR_PHONE
+            data:
+              title: La porta no s'ha tancat
+              message: >-
+                Han passat 60 s i segueix oberta (obstacle o cèl·lules
+                tapades?).
+mode: single

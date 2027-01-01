@@ -37,6 +37,7 @@ class TestAsyncSetupEntry:
         hass.data = {}
         hass.config_entries.async_forward_entry_setups = AsyncMock()
         entry = _make_entry()
+        entry.options = {"log_mode": "none"}
 
         mock_coordinator = MagicMock()
         mock_coordinator.async_config_entry_first_refresh = AsyncMock()
@@ -56,7 +57,29 @@ class TestAsyncSetupEntry:
         # Shutdown (not plain stop) must be registered for cleanup on unload,
         # so a command's `finally` still in flight can't restart the
         # listener after the entry has gone away.
-        entry.async_on_unload.assert_called_once_with(mock_coordinator.async_shutdown_event_listener)
+        entry.async_on_unload.assert_any_call(mock_coordinator.async_shutdown_event_listener)
+
+
+class TestLogModeDefault:
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("spool,mode", [(True, "external"), (False, "none")])
+    async def test_mode_is_decided_once(self, spool, mode):
+        hass = MagicMock()
+        hass.data = {}
+        hass.async_add_executor_job = AsyncMock(return_value=spool)
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        entry = _make_entry()
+        entry.options = {}
+        hass.config_entries.async_update_entry.side_effect = RuntimeError("stop")
+
+        with patch("custom_components.remootio.RemootioAPI"), \
+             pytest.raises(RuntimeError):
+            await async_setup_entry(hass, entry)
+
+        assert hass.config_entries.async_update_entry.call_args.kwargs["options"] == {
+            "log_mode": mode
+        }
 
 
 class TestAsyncUnloadEntry:

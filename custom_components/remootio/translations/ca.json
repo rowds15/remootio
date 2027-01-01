@@ -1,0 +1,472 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connecta amb Remootio",
+        "description": "Introdueix les dades del teu dispositiu Remootio. Les claus de l'API són a l'app de Remootio, a Configuració > Accés a l'API.",
+        "data": {
+          "host": "Host/adreça IP",
+          "api_secret_key": "Clau secreta de l'API",
+          "api_auth_key": "Clau d'autenticació de l'API",
+          "name": "Nom del dispositiu"
+        },
+        "data_description": {
+          "host": "L'adreça IP o el nom de host del dispositiu Remootio",
+          "api_secret_key": "Cadena hexadecimal de 64 caràcters de l'app de Remootio",
+          "api_auth_key": "Cadena hexadecimal de 64 caràcters de l'app de Remootio",
+          "name": "Un nom descriptiu per a aquesta porta de garatge"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigura Remootio",
+        "description": "Actualitza la configuració del dispositiu Remootio.",
+        "data": {
+          "host": "Host/adreça IP",
+          "api_secret_key": "Clau secreta de l'API",
+          "api_auth_key": "Clau d'autenticació de l'API",
+          "name": "Nom del dispositiu"
+        },
+        "data_description": {
+          "host": "L'adreça IP o el nom de host del dispositiu Remootio",
+          "api_secret_key": "Cadena hexadecimal de 64 caràcters de l'app de Remootio",
+          "api_auth_key": "Cadena hexadecimal de 64 caràcters de l'app de Remootio",
+          "name": "Un nom descriptiu per a aquesta porta de garatge"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No s'ha pogut connectar amb el dispositiu. Comprova l'adreça IP i que el dispositiu estigui en línia.",
+      "invalid_auth": "Claus de l'API no vàlides. Comprova la clau secreta i la clau d'autenticació.",
+      "unknown": "S'ha produït un error inesperat."
+    },
+    "abort": {
+      "already_configured": "Aquest dispositiu ja està configurat.",
+      "reconfigure_successful": "Reconfiguració feta."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcions de Remootio",
+        "description": "Claus actives: {count}.",
+        "menu_options": {
+          "add_key": "Afegir una clau",
+          "manage_key": "Gestionar una clau",
+          "import_keys": "Importar claus",
+          "done": "Tancar",
+          "log_mode": "Registre de canvis de claus"
+        }
+      },
+      "add_key": {
+        "title": "Afegir una clau",
+        "description": "Introdueix el número de la clau tal com surt a l'app de Remootio i el nom del titular. Cada clau activa ha de tenir un nom diferent.",
+        "data": {
+          "key_nr": "Número de la clau",
+          "name": "Nom del titular"
+        },
+        "data_description": {
+          "key_nr": "De 0 a 254. Les claus 0 i 1 les crea l'app de Remootio en configurar-la. La 255 és la de l'API i no es gestiona aquí."
+        }
+      },
+      "manage_key": {
+        "title": "Gestionar una clau",
+        "description": "Tria la clau i què en vols fer.",
+        "data": {
+          "key": "Clau",
+          "action": "Acció"
+        }
+      },
+      "rename": {
+        "title": "Canviar el nom",
+        "description": "Clau {key_nr}: {old_name}. Indica el nom nou i el motiu del canvi.",
+        "data": {
+          "name": "Nom nou",
+          "reason": "Motiu"
+        }
+      },
+      "reassign": {
+        "title": "Reassignar la clau",
+        "description": "Clau {key_nr}: {old_name}. Indica el nom del nou titular.",
+        "data": {
+          "name": "Nou titular"
+        }
+      },
+      "confirm_add": {
+        "title": "Confirmar la clau nova",
+        "description": "La clau {key_nr} es desarà amb el nom «{name}». Els esdeveniments a partir d'ara es registraran amb aquest nom.",
+        "data": {
+          "confirm": "Confirmo el canvi",
+          "confirm_ledger": "Entenc que no es pot esborrar"
+        },
+        "data_description": {
+          "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+        }
+      },
+      "confirm_rename": {
+        "title": "Confirmar el nom nou",
+        "description": "Clau {key_nr}: «{old_name}» passarà a dir-se «{name}». Els esdeveniments a partir d'ara es registraran amb el nom nou. Els anteriors conserven el nom que tenien.",
+        "data": {
+          "confirm": "Confirmo el canvi",
+          "confirm_ledger": "Entenc que no es pot esborrar"
+        },
+        "data_description": {
+          "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+        }
+      },
+      "confirm_reassign": {
+        "title": "Confirmar el nou titular",
+        "description": "La clau {key_nr} passa de «{old_name}» a «{name}». Els esdeveniments a partir d'ara es registraran amb el nom nou. Els anteriors conserven el nom que tenien.",
+        "data": {
+          "confirm": "Confirmo el canvi",
+          "confirm_ledger": "Entenc que no es pot esborrar"
+        },
+        "data_description": {
+          "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+        }
+      },
+      "confirm_remove": {
+        "title": "Confirmar l'eliminació",
+        "description": "La clau {key_nr} («{old_name}») s'eliminarà de la llista. Els esdeveniments anteriors conserven el nom que tenien.",
+        "data": {
+          "confirm": "Confirmo el canvi",
+          "confirm_ledger": "Entenc que no es pot esborrar"
+        },
+        "data_description": {
+          "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+        }
+      },
+      "import_keys": {
+        "title": "Importar claus",
+        "description": "Enganxa una clau per línia amb el format `número|nom`, per exemple `5|Mare`. Les claus s'afegeixen a la llista sense enviar res al registre extern, perquè es dona per fet que ja hi són.",
+        "data": {
+          "keys_text": "Claus"
+        }
+      },
+      "import_confirm": {
+        "title": "Confirmar la importació",
+        "description": "Claus noves: {added_count}\n{added_list}\n\nJa eren a la llista: {unchanged_count}\n\nAmb un nom diferent (no es canvien): {conflict_count}\n{conflict_list}\n\nNom ja en ús per una altra clau (no s'afegeixen): {clash_count}\n{clash_list}\n\nLínies descartades: {rejected_count} {rejected_lines}",
+        "data": {
+          "confirm": "Importar les claus noves"
+        }
+      },
+      "log_mode": {
+        "title": "Registre de canvis de claus",
+        "description": "On es registren els canvis de claus (afegides, reanomenades, reassignades o eliminades). **Cap**: només la llista de claus. **Local (SQLite)**: un fitxer de base de dades dins d'Home Assistant; és un històric de gestió, no una prova a prova de manipulació. **Extern (PostgreSQL)**: cada esdeveniment del dispositiu i cada canvi de claus va a un fitxer que un writer extern porta a una base de dades; només es pot activar mentre el writer confirma. {status} Canviar aquesta opció reinicia la integració.",
+        "data": {
+          "log_mode": "Registre"
+        }
+      },
+      "mode_leave_external_1": {
+        "title": "Sortir del registre extern",
+        "description": "Estàs a punt d'aturar el registre extern. Mentre estigui desactivat, la base de dades externa NO rebrà esdeveniments ni canvis de claus: el seu històric quedarà incomplet i no serà traçable durant aquest període. S'escriu una marca amb el canvi de mode al fitxer que llegeix el writer, perquè el forat es pugui explicar, però res més hi quedarà registrat. No s'esborra res del que ja hi ha.",
+        "data": {
+          "confirm": "Entenc que l'històric extern quedarà incomplet"
+        }
+      },
+      "mode_leave_external_2": {
+        "title": "Confirmar la sortida del registre extern",
+        "description": "Escriu **{word}** per confirmar. Tot el que passi a partir d'ara no arribarà a la base de dades externa fins que el tornis a activar.",
+        "data": {
+          "word": "Paraula de confirmació"
+        }
+      },
+      "mode_confirm_to_sqlite": {
+        "title": "Activar la base de dades local",
+        "description": "Estàs activant una base de dades: un fitxer SQLite a la carpeta `remootio_events` d'Home Assistant. Només desa canvis de claus, creix amb el temps, entra a les còpies d'Home Assistant i no es pot esborrar des de la interfície. És un històric de gestió: qui tingui accés a Home Assistant pot editar el fitxer, així que no és una prova a prova de manipulació.",
+        "data": {
+          "confirm": "Entenc que activo una base de dades"
+        }
+      },
+      "mode_confirm_from_sqlite": {
+        "title": "Sortir de la base de dades local",
+        "description": "L'històric local deixa de créixer. No es migra ni s'esborra: el fitxer conserva tot el que s'ha registrat fins ara.",
+        "data": {
+          "confirm": "Ho entenc"
+        }
+      }
+    },
+    "error": {
+      "invalid_key_nr": "El número de clau ha de ser entre 0 i 254.",
+      "reserved_key": "La clau 255 és la de l'API i no es pot gestionar.",
+      "key_exists": "Aquesta clau ja és a la llista.",
+      "key_not_found": "Aquesta clau ja no és a la llista.",
+      "invalid_name": "El nom no és vàlid: ha de tenir d'1 a 60 caràcters, sense «|» ni caràcters de control.",
+      "duplicate_name": "Una altra clau activa ja té aquest nom.",
+      "same_name": "Aquest és el nom que ja té.",
+      "invalid_reason": "Tria un motiu.",
+      "confirm_required": "Marca la confirmació per continuar.",
+      "event_log_unavailable": "El registre extern encara no està llest. Torna-ho a provar d'aquí a uns segons.",
+      "import_nothing": "No s'ha trobat cap clau vàlida.",
+      "unknown": "S'ha produït un error inesperat.",
+      "writer_not_ready": "El writer no ha confirmat recentment. Posa'l en marxa i torna-ho a provar.",
+      "word_mismatch": "La paraula no coincideix.",
+      "mode_mark_failed": "No s'ha pogut registrar el canvi de mode, així que no s'ha canviat res. Torna-ho a provar."
+    }
+  },
+  "selector": {
+    "key_action": {
+      "options": {
+        "rename": "Canviar el nom (la mateixa persona)",
+        "reassign": "Reassignar (una altra persona)",
+        "remove": "Eliminar la clau"
+      }
+    },
+    "rename_reason": {
+      "options": {
+        "mistake_correction": "Correcció d'una errada",
+        "name_change": "Canvi de nom"
+      }
+    },
+    "log_mode": {
+      "options": {
+        "none": "Cap (només la llista de claus)",
+        "sqlite": "Local (base de dades SQLite)",
+        "external": "Extern (PostgreSQL mitjançant el writer)"
+      }
+    }
+  },
+  "entity": {
+    "cover": {
+      "channel_1": {
+        "name": "Canal 1"
+      }
+    },
+    "button": {
+      "toggle_channel_1": {
+        "name": "Commutar canal 1"
+      },
+      "toggle_channel_2": {
+        "name": "Commutar canal 2"
+      }
+    },
+    "sensor": {
+      "operation_count_channel_1": {
+        "name": "Recompte d'operacions del canal 1"
+      },
+      "last_opened_channel_1": {
+        "name": "Última obertura del canal 1"
+      },
+      "last_closed_channel_1": {
+        "name": "Últim tancament del canal 1"
+      },
+      "external_log_status": {
+        "name": "Writer del registre extern",
+        "state": {
+          "ok": "Confirma",
+          "stale": "No confirma",
+          "missing": "Sense confirmació"
+        }
+      },
+      "recent_operations": {
+        "name": "Darreres operacions"
+      }
+    }
+  },
+  "issues": {
+    "writer_stale": {
+      "title": "El writer del registre extern no confirma",
+      "description": "El writer que porta l'spool de Remootio a la base de dades no ha confirmat recentment (última confirmació: {last}). Els esdeveniments s'acumulen a l'spool però no arriben a la base de dades. Revisa el servei del writer."
+    },
+    "writer_quarantine": {
+      "title": "El writer del registre extern té línies a quarantena",
+      "description": "El writer té {count} línia(es) a quarantena perquè la base de dades les ha refusat. Revisa quarantine.jsonl al servidor del writer i aparta el fitxer un cop revisat, perquè el recompte torni a començar."
+    },
+    "unknown_key_connected": {
+      "title": "S'ha detectat una connexió de la clau {key_nr} que no té titular conegut",
+      "description": "Prem el botó per afegir-la, o elimina-la a l'app de Remootio. L'avís desapareix quan s'afegeix o s'elimina.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Afegir la clau {key_nr}",
+            "description": "Indica el nom del titular de la clau {key_nr} tal com ha de constar als registres.",
+            "data": {
+              "name": "Nom del titular",
+              "confirm": "Confirmo el canvi",
+              "confirm_ledger": "Entenc que no es pot esborrar"
+            },
+            "data_description": {
+              "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "El nom no és vàlid: ha de tenir d'1 a 60 caràcters, sense «|» ni caràcters de control.",
+          "duplicate_name": "Una altra clau activa ja té aquest nom.",
+          "reserved_key": "La clau 255 és la de l'API i no es pot gestionar.",
+          "key_exists": "Aquesta clau ja és a la llista.",
+          "invalid_key_nr": "El número de clau no és vàlid.",
+          "confirm_required": "Marca la confirmació per continuar.",
+          "event_log_unavailable": "El registre extern encara no està llest. Torna-ho a provar d'aquí a uns segons.",
+          "unknown": "S'ha produït un error inesperat."
+        }
+      }
+    },
+    "unknown_key_relay_trigger": {
+      "title": "La clau {key_nr} ha operat la porta i no té titular conegut",
+      "description": "Prem el botó per afegir-la, o elimina-la a l'app de Remootio. L'avís desapareix quan s'afegeix o s'elimina.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Afegir la clau {key_nr}",
+            "description": "Indica el nom del titular de la clau {key_nr} tal com ha de constar als registres.",
+            "data": {
+              "name": "Nom del titular",
+              "confirm": "Confirmo el canvi",
+              "confirm_ledger": "Entenc que no es pot esborrar"
+            },
+            "data_description": {
+              "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "El nom no és vàlid: ha de tenir d'1 a 60 caràcters, sense «|» ni caràcters de control.",
+          "duplicate_name": "Una altra clau activa ja té aquest nom.",
+          "reserved_key": "La clau 255 és la de l'API i no es pot gestionar.",
+          "key_exists": "Aquesta clau ja és a la llista.",
+          "invalid_key_nr": "El número de clau no és vàlid.",
+          "confirm_required": "Marca la confirmació per continuar.",
+          "event_log_unavailable": "El registre extern encara no està llest. Torna-ho a provar d'aquí a uns segons.",
+          "unknown": "S'ha produït un error inesperat."
+        }
+      }
+    },
+    "unknown_key_permissions_changed": {
+      "title": "S'ha detectat un canvi de permisos de la clau {key_nr} que no té titular conegut",
+      "description": "Prem el botó per afegir-la, o elimina-la a l'app de Remootio. L'avís desapareix quan s'afegeix o s'elimina.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Afegir la clau {key_nr}",
+            "description": "Indica el nom del titular de la clau {key_nr} tal com ha de constar als registres.",
+            "data": {
+              "name": "Nom del titular",
+              "confirm": "Confirmo el canvi",
+              "confirm_ledger": "Entenc que no es pot esborrar"
+            },
+            "data_description": {
+              "confirm_ledger": "S'afegirà una fila al llibre de claus que no es pot esborrar ni modificar. Una errada es corregeix amb una altra fila, no s'esborra."
+            }
+          }
+        },
+        "error": {
+          "invalid_name": "El nom no és vàlid: ha de tenir d'1 a 60 caràcters, sense «|» ni caràcters de control.",
+          "duplicate_name": "Una altra clau activa ja té aquest nom.",
+          "reserved_key": "La clau 255 és la de l'API i no es pot gestionar.",
+          "key_exists": "Aquesta clau ja és a la llista.",
+          "invalid_key_nr": "El número de clau no és vàlid.",
+          "confirm_required": "Marca la confirmació per continuar.",
+          "event_log_unavailable": "El registre extern encara no està llest. Torna-ho a provar d'aquí a uns segons.",
+          "unknown": "S'ha produït un error inesperat."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "activity_relay_trigger": {
+      "message": "operada per {who} via ({via})"
+    },
+    "activity_unknown_key": {
+      "message": "una clau desconeguda"
+    },
+    "activity_opened_without_key": {
+      "message": "obertura sense Remootio"
+    },
+    "activity_manual_button": {
+      "message": "polsador manual"
+    },
+    "activity_left_open": {
+      "message": "dispositiu encara obert"
+    },
+    "activity_left_open_for": {
+      "message": "dispositiu obert durant {duration}"
+    },
+    "duration_minute": {
+      "message": "{n} minut"
+    },
+    "duration_minutes": {
+      "message": "{n} minuts"
+    },
+    "duration_hour": {
+      "message": "{n} hora"
+    },
+    "duration_hours": {
+      "message": "{n} hores"
+    },
+    "duration_both": {
+      "message": "{hours} i {minutes}"
+    },
+    "card_opened_without_key": {
+      "message": "Obertura sense Remootio"
+    },
+    "card_manual_button": {
+      "message": "Polsador manual"
+    },
+    "card_left_open": {
+      "message": "Avís: encara oberta"
+    },
+    "card_via": {
+      "message": "via {via}"
+    },
+    "card_key_master": {
+      "message": "Clau Master"
+    },
+    "card_key_guest": {
+      "message": "Clau Guest"
+    },
+    "card_key_api": {
+      "message": "Clau API"
+    },
+    "key_name_0": {
+      "message": "Clau d'administrador"
+    },
+    "key_name_1": {
+      "message": "Clau de convidat"
+    },
+    "key_name_other": {
+      "message": "Clau {nr}"
+    },
+    "removed_title": {
+      "message": "Remootio: clau eliminada"
+    },
+    "removed_known": {
+      "message": "La clau {nr} ({name}) s'ha eliminat del dispositiu i de la llista."
+    },
+    "removed_unknown": {
+      "message": "La clau {nr} (sense titular conegut) s'ha eliminat del dispositiu."
+    },
+    "writer_ok": {
+      "message": "El writer ha confirmat fa {m} min."
+    },
+    "writer_stale": {
+      "message": "El writer no confirma des de fa {m} min."
+    },
+    "writer_missing": {
+      "message": "El writer encara no ha confirmat mai."
+    },
+    "confirm_word": {
+      "message": "DESACTIVAR"
+    },
+    "card_duration": {
+      "message": "durada: {duration}"
+    },
+    "card_was_left_open": {
+      "message": "Ha estat oberta"
+    },
+    "activity_closed": {
+      "message": "durada de l'obertura: {duration}"
+    },
+    "duration_seconds": {
+      "message": "{n} segons"
+    },
+    "card_since": {
+      "message": "Des de {start}"
+    },
+    "card_more_than": {
+      "message": "més de {duration}"
+    },
+    "duration_second": {
+      "message": "{n} segon"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+alias: Garage door opened
+description: Warns when the door has opened
+triggers:
+  - trigger: garage_door.opened
+    target:
+      entity_id: cover.YOUR_DOOR
+    options:
+      behavior: each
+      for: '00:00:00'
+conditions: []
+actions:
+  - action: notify.notify
+    metadata: {}
+    data:
+      message: The garage door has been opened
+  - action: telegram_bot.send_message
+    metadata: {}
+    data:
+      config_entry_id: YOUR_TELEGRAM_BOT
+      message: The garage door has been opened
+      title: 'Home Assistant notification:'
+      parse_mode: markdown
+mode: single

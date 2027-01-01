@@ -1,0 +1,23 @@
+alias: Porta Garatge Oberta
+description: Avisa quan la porta s'ha obert
+triggers:
+  - trigger: garage_door.opened
+    target:
+      entity_id: cover.YOUR_DOOR
+    options:
+      behavior: each
+      for: '00:00:00'
+conditions: []
+actions:
+  - action: notify.notify
+    metadata: {}
+    data:
+      message: Porta Garatge ha estat oberta
+  - action: telegram_bot.send_message
+    metadata: {}
+    data:
+      config_entry_id: YOUR_TELEGRAM_BOT
+      message: La Porta del Garatge ha estat oberta
+      title: 'Notificació de Home Assistant:'
+      parse_mode: markdown
+mode: single

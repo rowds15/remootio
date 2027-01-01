@@ -4,6 +4,15 @@
 
 Complete Home Assistant integration for Remootio garage door controllers with UI-based configuration, device registry support, real-time push updates, and advanced monitoring capabilities.
 
+> **About these additions.** This work is based on the integration by
+> [rowds15](https://github.com/rowds15/remootio), version 2.7.8. Door control,
+> configuration and the existing sensors are that code. Added on top of it:
+> who operated the door (key number and name), a Logbook line per operation,
+> a "recent operations" sensor with a dashboard card, key names and key
+> notices, notification blueprints and an optional record of key changes.
+> Changes to the existing code are listed in
+> [Changes to the original code](#changes-to-the-original-code).
+
 ## Features
 
 ### Full Door Control
@@ -30,6 +39,18 @@ Complete Home Assistant integration for Remootio garage door controllers with UI
 - **Operation count** — persistent counter of how many times channel 1 has opened (survives HA restarts)
 - **Last opened / last closed** — UTC timestamps updated on every state transition
 
+### Who operated the door
+- **Logbook lines** next to the door: `operated by <name> via <wifi|bluetooth|internet>`, `opened without Remootio`, `manual button`, `device open for 5 minutes`, and `open time: <duration>` after each closing
+- **Recent operations sensor** — the last 10 operations, ready for a dashboard card
+- **Left-open duration** — the card entry grows at 15, 30 min, 1, 4, 8 and 24 h while the door stays open, and shows the from–to interval once it closes
+- Texts in English and Catalan; other languages only need a translation file
+
+### Keys
+- **Key names** managed in the integration options (add, rename, reassign, remove, import a list). Names are unique
+- **Unknown keys** raise a Repairs notice with a fix button
+- **Removed keys** are deleted from the list and announced
+- **Record of key changes** (optional, off by default): see [Recording modes](#recording-modes)
+
 ### Multi-Channel Alerts (via automations)
 - **Push notifications** — Loud, persistent alerts on your phone
 - **Email notifications** — Detailed alerts with timestamps
@@ -45,6 +66,8 @@ Complete Home Assistant integration for Remootio garage door controllers with UI
 - **Home Assistant** 2023.1 or newer
 - **Remootio device** (any model with API support)
 - **HACS** (Home Assistant Community Store) — for easy installation
+- The new features have been tested on Home Assistant 2026.12 with a Remootio 3 (firmware 2.55)
+- Dashboard card only: [Mushroom](https://github.com/piitaya/lovelace-mushroom), installed from HACS
 
 ## Installation
 
@@ -64,6 +87,11 @@ Complete Home Assistant integration for Remootio garage door controllers with UI
 1. Download the latest release
 2. Copy the `custom_components/remootio` folder to your Home Assistant's `custom_components` directory
 3. Restart Home Assistant
+
+### Updating from 2.7.8
+
+Nothing has to be reconfigured. Existing entities keep their ids and **no record
+is turned on by itself**. A full restart of Home Assistant is required.
 
 ## Configuration
 
@@ -91,6 +119,47 @@ Complete Home Assistant integration for Remootio garage door controllers with UI
 
 The integration will validate your connection and create all entities automatically.
 
+### 3. Key names and recording (optional)
+
+Open **Settings** > **Devices & Services** > Remootio > **Configure**.
+
+- **Add a key**: the key number as shown in the Remootio app and the holder's name. Key 255 is the API itself and cannot be edited.
+- **Manage a key**: rename it (same person), reassign it (another person) or remove it.
+- **Import keys**: paste one `number|name` per line.
+- **Record of key changes**: the recording mode.
+
+The Remootio API sends **nothing when a key is created**: add new keys here, or
+wait for the Repairs notice that appears the first time an unknown key is seen.
+While the key list is empty no key notices are shown.
+
+#### Key numbers
+
+| Number | Key |
+|--------|-----|
+| 0 | Master (administrator) key, fixed |
+| 1 | Guest key, created by the app |
+| 2 | Smart home link (observed) |
+| 255 | The API, fixed (Home Assistant's own commands) |
+| Others | Assigned by the device, and reused after a key is removed |
+
+#### Recording modes
+
+| Mode | What is stored |
+|------|----------------|
+| None (default) | Only the key list |
+| Local (SQLite) | Key changes (not door operations) in `/config/remootio_events/key_history.sqlite`. A management history, **not** tamper-proof evidence |
+| External (PostgreSQL) | **Not usable yet**, see below |
+
+**About the external mode.** It is meant for people who need a durable record
+of who operated the door. The integration writes every device event and key
+change to an append-only file, `/config/remootio_events/spool.jsonl`; a separate
+program on another host (the *writer*) reads it over a restricted SSH key and
+stores it in PostgreSQL, where rows are chained by hash so that later changes
+can be detected. The writer, the database schema and the helper scripts are
+**not part of this repository yet**; they will be documented when they are
+published. Until then the integration does not allow turning this mode on,
+because it requires a confirmation from a running writer.
+
 ## Entities Created
 
 After setup, you'll have the following entities:
@@ -103,6 +172,10 @@ After setup, you'll have the following entities:
 | `sensor.garage_door_operation_count_channel_1` | Sensor | Number of times channel 1 has opened (persisted across restarts) |
 | `sensor.garage_door_last_opened_channel_1` | Sensor | Timestamp of last channel 1 open |
 | `sensor.garage_door_last_closed_channel_1` | Sensor | Timestamp of last channel 1 close |
+| `sensor.garage_door_recent_operations` | Sensor | Number of operations kept; the list is in the `operations` attribute (not stored by the recorder) |
+| External log writer | Sensor (diagnostic) | Only in external mode |
+
+Entity ids depend on the Home Assistant language and area, so check yours in **Developer tools**.
 
 The device will appear in your Device Registry with manufacturer "Remootio" and model "Garage Door Controller".
 
@@ -134,9 +207,86 @@ The integration includes **Toggle button** entities that work with Android Auto 
 
 **Note:** The toggle buttons send a TRIGGER (channel 1) or TRIGGER_SECONDARY (channel 2) command — identical to pressing the corresponding button in the Remootio app.
 
-## Automations
+## Dashboard card
 
-The integration provides the cover entity. For advanced features like alerts and monitoring, set up automations.
+`dashboard/gen_mushroom_card.py` writes the YAML of a card with the recent
+operations. The card **needs [Mushroom](https://github.com/piitaya/lovelace-mushroom)
+installed** (HACS); it was chosen for its presentation options, which give a
+clear dashboard. Run the script on any computer with Python 3 (it does not connect to Home
+Assistant):
+
+```bash
+python3 dashboard/gen_mushroom_card.py > card.yaml
+# blocks, entity ("auto" = found by the card itself), title
+python3 dashboard/gen_mushroom_card.py 10 auto "Recent operations" > card.yaml
+# add --section to paste it as a whole dashboard section
+```
+
+Paste the result in the card's YAML editor. With more than one Remootio, give
+each card its entity id instead of `auto`.
+
+## Notifications
+
+Pick **blueprints** (filled in from a form) or **separate automations** (plain
+YAML that you can change freely). Do not use both for the same notice.
+
+### Blueprints
+
+Copy the files to `config/blueprints/automation/remootio/`, restart, and go to
+**Settings** > **Automations & scenes** > **Blueprints**.
+
+| File | What it does |
+|------|--------------|
+| `door_left_open.yaml` | Warns at 5, 15, 30 min, 1, 4, 8, 24 h; optional "close" button in the mobile notification |
+| `door_opened_closed.yaml` | Door opened and/or closed |
+| `key_notifications.yaml` | Unknown and removed keys |
+
+The first two can notify the Companion app, Telegram or any other action.
+Blueprints cannot read translation files, so their texts (English, Catalan) are
+inside the YAML.
+
+### Separate automations
+
+In `examples/automations/en` and `examples/automations/ca`. Replace
+`cover.YOUR_DOOR`, `notify.mobile_app_YOUR_PHONE` and `YOUR_TELEGRAM_BOT`, and
+delete the notification actions you do not use. `door_left_open_alert.yaml` and
+`door_close_from_notification.yaml` go together.
+
+> Before closing a door remotely, make sure that nothing and nobody is in the way.
+
+## Events
+
+| Event | When | Data |
+|-------|------|------|
+| `remootio_event` | Every frame from the device, replays included | `entry_id`, `source`, `event` |
+| `remootio_operation` | Once per operation | `entry_id`, `entity_id`, `event_type` (`relay_trigger`, `opened_without_key`, `manual_button`, `left_open`, `closed`), `key_nr`, `key_name`, `key_type`, `via`, `cnt`; `minutes`/`seconds` where they apply |
+| `remootio_unknown_key` | A key that is not in the list was seen | `entry_id`, `key_nr`, `reason` |
+| `remootio_key_removed` | A key was removed on the device | `entry_id`, `entity_id`, `key_nr`, `name` |
+
+A `relay_trigger` is a command sent to the door with a key; it does not prove
+that the door moved, or which person used the key.
+
+## Known limits
+
+- The device allows one API connection, and events that happen while no client is connected are **not resent** (observed with firmware 2.55).
+- Creating a key sends no event.
+- After a device restart its first events never arrive. The restart is inferred from the event counter going back, and a drop of less than 100 can go unnoticed.
+- An opening with no Remootio command (remote control, wall button, by hand) cannot be attributed to anyone. If the event of a command were lost, its opening would look the same.
+- The "left open" card entry and the "device open for…" Logbook line only appear if **Notify if left open** is enabled in the Remootio app; the time set there (20 s to 4 h) is the one used. Set it and save it explicitly: the app may not show what the device has stored. A new time does not apply to an opening that has already exceeded it. The duration logged when the door closes, and the blueprints and automations, do not depend on this setting. Observed with firmware 2.55. Card durations after the first warning are computed by Home Assistant; if the closing is never received, no end time is shown.
+- The `for:` timers of the notifications start again when Home Assistant restarts.
+- Not tested with real hardware: the manual button. Not tested on a real installation: the SQLite mode and completing a key from the Repairs notice.
+
+## Changes to the original code
+
+- `api.py`: optional `on_event` hook. After an open command on a closed door the command connection now waits for the `open` event (up to 8 s) instead of a fixed silence; before, that event could fall between closing this connection and the listener reconnecting, and was lost (1 of 63 commands measured).
+- `coordinator.py`: passes the expected state to the command.
+- `__init__.py`, `const.py`, `config_flow.py`, `sensor.py`, translations: the options flow and the new features.
+- New modules hold the rest. `manifest.json` is unchanged (no new requirements).
+- Tests: five existing tests adapted to the two changes above and the new default options; new tests added.
+
+### Examples of your own automations
+
+The integration provides the cover entity, so any automation can be built on it.
 
 ### Example: Door Left Open Alert
 
@@ -233,7 +383,7 @@ If state stops updating:
 
 ### Door Command (Open/Close) Timing Out
 
-The Remootio device only accepts one WebSocket connection at a time. When you open or close the door, the integration briefly pauses the event listener, sends the command on a dedicated connection, then restarts the listener — which re-queries the door state as part of its connect handshake, so any change caused by the command is picked up immediately. This takes 2–4 seconds. If you see timeout errors after commands, check that nothing else is holding a WebSocket connection to the device.
+The Remootio device only accepts one WebSocket connection at a time. When you open or close the door, the integration briefly pauses the event listener, sends the command on a dedicated connection, then restarts the listener — which re-queries the door state as part of its connect handshake, so any change caused by the command is picked up immediately. This takes a few seconds. If you see timeout errors after commands, check that nothing else is holding a WebSocket connection to the device.
 
 ### Logs
 
@@ -268,7 +418,7 @@ logger:
 - Events replayed from the device's 100-event buffer are deduplicated by event counter
 
 ### Persistence
-- Operation count sensor (`RemootioOperationCountSensor`) uses `RestoreEntity` to survive HA restarts
+- The operation count and recent operations sensors use `RestoreEntity` to survive HA restarts
 - All other sensor state is derived live from real-time events
 
 ### Dependencies
