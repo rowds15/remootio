@@ -286,7 +286,9 @@ class TestExclusiveCommands:
 
         await getattr(mock_coordinator, method_name)(1)
 
-        mock_coordinator.api.async_send_command.assert_awaited_once_with(command_type, 1)
+        mock_coordinator.api.async_send_command.assert_awaited_once_with(
+            command_type, 1, expect_state=None
+        )
         mock_listener.async_stop.assert_awaited_once()
         mock_listener.async_start.assert_awaited_once()
 

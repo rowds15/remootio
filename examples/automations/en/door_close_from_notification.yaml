@@ -1,0 +1,27 @@
+alias: Close the door from the notification
+description: ''
+triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: Close_Door
+actions:
+  - action: cover.close_cover
+    target:
+      entity_id: cover.YOUR_DOOR
+  - wait_template: '{{ is_state(''cover.YOUR_DOOR'', ''closed'') }}'
+    timeout: '00:01:00'
+    continue_on_timeout: true
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: cover.YOUR_DOOR
+            state: open
+        sequence:
+          - action: notify.mobile_app_YOUR_PHONE
+            data:
+              title: The door did not close
+              message: >-
+                Still open after 60 s (obstacle or blocked
+                photocells?).
+mode: single

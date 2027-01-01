@@ -1,0 +1,64 @@
+alias: Alerta porta oberta
+description: Avisa quan la porta porta oberta 5 min, 15 min, 30 min, 1 h, 4 h...
+triggers:
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 5
+    id: 5 minuts
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 15
+    id: 15 minuts
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      minutes: 30
+    id: 30 minuts
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 1
+    id: 1 hora
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 4
+    id: 4 hores
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 8
+    id: 8 hores
+  - trigger: state
+    entity_id: cover.YOUR_DOOR
+    to: open
+    for:
+      hours: 24
+    id: 24 hores
+conditions: []
+actions:
+  - action: notify.mobile_app_YOUR_PHONE
+    metadata: {}
+    data:
+      title: Alerta de porta oberta!
+      message: La porta del garatge porta oberta des de fa {{ trigger.id }}!
+      data:
+        actions:
+          - action: Tancar_Porta
+            title: Tanca Porta
+          - action: URI
+            title: HA Garatge
+            uri: /lovelace/garatge
+          - action: URI
+            title: Obre App
+            uri: app://com.remootio.app
+mode: queued
+

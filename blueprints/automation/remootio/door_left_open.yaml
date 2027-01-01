@@ -1,0 +1,210 @@
+blueprint:
+  name: Remootio - door left open
+  description: >
+    Warns while a Remootio door stays open (5, 15, 30 min, 1, 4, 8, 24 h) and can
+    offer a "close" button in the mobile notification. Before closing remotely,
+    make sure nothing and nobody is in the way. The count starts again if Home
+    Assistant restarts.
+  domain: automation
+  input:
+    cover:
+      name: Door
+      selector:
+        entity:
+          filter:
+            - integration: remootio
+              domain: cover
+    language:
+      name: Language of the text
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Català
+              value: ca
+    door_name:
+      name: Name used in the messages
+      description: Leave empty for "The garage door".
+      default: ""
+      selector:
+        text: {}
+    intervals:
+      name: Warn after
+      default: ["5", "15", "30", "60", "240", "480", "1440"]
+      selector:
+        select:
+          multiple: true
+          options:
+            - { label: 5 min, value: "5" }
+            - { label: 15 min, value: "15" }
+            - { label: 30 min, value: "30" }
+            - { label: 1 h, value: "60" }
+            - { label: 4 h, value: "240" }
+            - { label: 8 h, value: "480" }
+            - { label: 24 h, value: "1440" }
+    mobile:
+      name: Mobile device (Companion app)
+      description: Gets the warning with the buttons. Optional.
+      default: ""
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    telegram:
+      name: Telegram bot
+      description: Optional. Needs the Telegram bot integration; sends to its default chat.
+      default: ""
+      selector:
+        config_entry:
+          integration: telegram_bot
+    close_button:
+      name: Offer a "close" button
+      default: true
+      selector:
+        boolean: {}
+    dashboard_path:
+      name: Dashboard to open from the notification
+      description: For example /lovelace/garage. Optional.
+      default: ""
+      selector:
+        text: {}
+    app_button:
+      name: Button to open the Remootio app (Android)
+      default: false
+      selector:
+        boolean: {}
+    extra_actions:
+      name: Other notifications
+      description: >
+        For anything else. Use `{{ title }}` and `{{ message }}`.
+      default: []
+      selector:
+        action: {}
+
+mode: parallel
+max: 10
+
+triggers:
+  - { trigger: state, entity_id: !input cover, to: "open", for: { minutes: 5 }, id: "5" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { minutes: 15 }, id: "15" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { minutes: 30 }, id: "30" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { hours: 1 }, id: "60" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { hours: 4 }, id: "240" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { hours: 8 }, id: "480" }
+  - { trigger: state, entity_id: !input cover, to: "open", for: { hours: 24 }, id: "1440" }
+  - { trigger: event, event_type: mobile_app_notification_action, id: action }
+
+variables:
+  cover: !input cover
+  language: !input language
+  door_name: !input door_name
+  intervals: !input intervals
+  mobile: !input mobile
+  telegram: !input telegram
+  close_button: !input close_button
+  dashboard_path: !input dashboard_path
+  app_button: !input app_button
+  close_id: "REMOOTIO_CLOSE_{{ cover }}"
+  texts:
+    en:
+      title: "Warning: still open"
+      message: "{name} has been open for {time}."
+      close: Close
+      dashboard: Dashboard
+      app: Remootio app
+      failed_title: "It did not close"
+      failed: "{name} is still open 60 s later (obstacle or blocked photocells?)."
+      door: The garage door
+      times: { "5": 5 minutes, "15": 15 minutes, "30": 30 minutes, "60": 1 hour, "240": 4 hours, "480": 8 hours, "1440": 24 hours }
+    ca:
+      title: "Alerta de porta oberta!"
+      message: "{name} porta oberta des de fa {time}!"
+      close: Tanca Porta
+      dashboard: HA Garatge
+      app: Obre App
+      failed_title: "La porta no s'ha tancat"
+      failed: "Han passat 60 s i segueix oberta (obstacle o cèl·lules tapades?)."
+      door: La porta del garatge
+      times: { "5": 5 minuts, "15": 15 minuts, "30": 30 minuts, "60": 1 hora, "240": 4 hores, "480": 8 hores, "1440": 24 hores }
+  t: "{{ texts[language] if language in texts else texts['en'] }}"
+  name: "{{ door_name or t.door }}"
+  event_id: "{{ trigger.id if trigger is defined and trigger.id is defined else '5' }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.event.data.action == close_id if event_id == 'action'
+         else (event_id | string) in intervals }}
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ event_id != 'action' }}"
+    then:
+      - variables:
+          title: "{{ t.title }}"
+          message: "{{ t.message.replace('{name}', name).replace('{time}', t.times[event_id | string]) }}"
+          buttons: >-
+            {% set b = [] %}
+            {% if close_button %}{% set b = b + [{'action': close_id, 'title': t.close}] %}{% endif %}
+            {% if dashboard_path %}{% set b = b + [{'action': 'URI', 'title': t.dashboard, 'uri': dashboard_path}] %}{% endif %}
+            {% if app_button %}{% set b = b + [{'action': 'URI', 'title': t.app, 'uri': 'app://com.remootio.app'}] %}{% endif %}
+            {{ b }}
+      - if:
+          - condition: template
+            value_template: "{{ mobile != '' }}"
+        then:
+          - domain: mobile_app
+            type: notify
+            device_id: !input mobile
+            title: "{{ title }}"
+            message: "{{ message }}"
+            data:
+              actions: "{{ buttons }}"
+      - if:
+          - condition: template
+            value_template: "{{ telegram != '' }}"
+        then:
+          - action: telegram_bot.send_message
+            data:
+              config_entry_id: !input telegram
+              title: "{{ title }}"
+              message: "{{ message }}"
+              parse_mode: plain_text
+      - sequence: !input extra_actions
+    else:
+      - action: cover.close_cover
+        target:
+          entity_id: !input cover
+      - wait_template: "{{ is_state(cover, 'closed') }}"
+        timeout: "00:01:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ is_state(cover, 'open') }}"
+        then:
+          - variables:
+              title: "{{ t.failed_title }}"
+              message: "{{ t.failed.replace('{name}', name) }}"
+          - if:
+              - condition: template
+                value_template: "{{ mobile != '' }}"
+            then:
+              - domain: mobile_app
+                type: notify
+                device_id: !input mobile
+                title: "{{ title }}"
+                message: "{{ message }}"
+          - if:
+              - condition: template
+                value_template: "{{ telegram != '' }}"
+            then:
+              - action: telegram_bot.send_message
+                data:
+                  config_entry_id: !input telegram
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+                  parse_mode: plain_text
+          - sequence: !input extra_actions

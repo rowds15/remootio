@@ -1,0 +1,88 @@
+blueprint:
+  name: Remootio - key notifications
+  description: >
+    Notifies when Remootio detects a key that has no known holder (not in the
+    key list) and when a key is removed on the device. Pick any notification
+    action (Telegram, mobile app, ...): the text is available as `{{ message }}`
+    and the title as `{{ title }}`.
+  domain: automation
+  input:
+    notify_action:
+      name: Notification action
+      description: >
+        What to do with the notice. Use `{{ message }}` and `{{ title }}` in it,
+        for example a Telegram or mobile app notification.
+      default: []
+      selector:
+        action: {}
+    language:
+      name: Language of the text
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Català
+              value: ca
+    notify_unknown_key:
+      name: Keys without a known holder
+      default: true
+      selector:
+        boolean: {}
+    notify_key_removed:
+      name: Keys removed on the device
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: event
+    event_type: remootio_unknown_key
+    id: unknown_key
+  - trigger: event
+    event_type: remootio_key_removed
+    id: key_removed
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'unknown_key' and notify_unknown_key)
+         or (trigger.id == 'key_removed' and notify_key_removed) }}
+
+variables:
+  notify_unknown_key: !input notify_unknown_key
+  notify_key_removed: !input notify_key_removed
+  language: !input language
+  key_nr: "{{ trigger.event.data.key_nr }}"
+  key_name: "{{ trigger.event.data.name | default('?', true) }}"
+  reason: "{{ trigger.event.data.reason | default('', true) }}"
+  texts:
+    en:
+      title_unknown: "Remootio: key without a known holder"
+      title_removed: "Remootio: key removed"
+      connected: "A connection of key {key} was detected and it has no known holder."
+      relay_trigger: "Key {key} operated the door and has no known holder."
+      permissions_changed: "A permissions change of key {key} was detected and it has no known holder."
+      removed: "Key {key} ({name}) was removed on the device and deleted from the list."
+      removed_unknown: "Key {key} (no known holder) was removed on the device."
+    ca:
+      title_unknown: "Remootio: clau sense titular conegut"
+      title_removed: "Remootio: clau eliminada"
+      connected: "S'ha detectat una connexió de la clau {key} que no té titular conegut."
+      relay_trigger: "La clau {key} ha operat la porta i no té titular conegut."
+      permissions_changed: "S'ha detectat un canvi de permisos de la clau {key} que no té titular conegut."
+      removed: "La clau {key} ({name}) s'ha eliminat del dispositiu i de la llista."
+      removed_unknown: "La clau {key} (sense titular conegut) s'ha eliminat del dispositiu."
+  t: "{{ texts[language] if language in texts else texts['en'] }}"
+  title: >-
+    {{ t.title_unknown if trigger.id == 'unknown_key' else t.title_removed }}
+  message: >-
+    {% set raw = t[reason] if trigger.id == 'unknown_key' and reason in t
+                 else (t.removed if key_name != '?' else t.removed_unknown) %}
+    {{ raw.replace('{key}', key_nr | string).replace('{name}', key_name) }}
+
+actions: !input notify_action

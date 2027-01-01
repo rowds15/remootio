@@ -333,7 +333,18 @@ class RemootioCoordinator(DataUpdateCoordinator[dict[int, str | None]]):
         async with self._command_lock:
             await self.async_stop_event_listener()
             try:
-                result = await self.api.async_send_command(command_type, relay_number)
+                # An OPEN/TRIGGER on a closed door must be followed by a StateChange
+                # "open": make the command connection wait for it (see api._drain).
+                expect = (
+                    "open"
+                    if relay_number == 1
+                    and command_type in ("OPEN", "TRIGGER")
+                    and self._previous_states.get(1) == "closed"
+                    else None
+                )
+                result = await self.api.async_send_command(
+                    command_type, relay_number, expect_state=expect
+                )
             finally:
                 await self.async_start_event_listener()
                 self._schedule_settle_check()

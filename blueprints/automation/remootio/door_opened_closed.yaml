@@ -1,0 +1,113 @@
+blueprint:
+  name: Remootio - door opened and closed
+  description: >
+    Optional. Notifies when the door opens and/or closes, in the Companion app,
+    Telegram or both.
+  domain: automation
+  input:
+    cover:
+      name: Door
+      selector:
+        entity:
+          filter:
+            - integration: remootio
+              domain: cover
+    language:
+      name: Language of the text
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Català
+              value: ca
+    door_name:
+      name: Name used in the messages
+      description: Leave empty for "The garage door".
+      default: ""
+      selector:
+        text: {}
+    notify_opened:
+      name: Notify when it opens
+      default: true
+      selector:
+        boolean: {}
+    notify_closed:
+      name: Notify when it closes
+      default: true
+      selector:
+        boolean: {}
+    mobile:
+      name: Mobile device (Companion app)
+      description: Optional.
+      default: ""
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    telegram:
+      name: Telegram bot
+      description: Optional. Needs the Telegram bot integration; sends to its default chat.
+      default: ""
+      selector:
+        config_entry:
+          integration: telegram_bot
+    notify_actions:
+      name: Other notifications
+      description: Use `{{ title }}` and `{{ message }}`.
+      default: []
+      selector:
+        action: {}
+
+mode: queued
+
+triggers:
+  - { trigger: state, entity_id: !input cover, from: "closed", to: "open", id: opened }
+  - { trigger: state, entity_id: !input cover, from: "open", to: "closed", id: closed }
+
+variables:
+  cover: !input cover
+  language: !input language
+  door_name: !input door_name
+  notify_opened: !input notify_opened
+  notify_closed: !input notify_closed
+  mobile: !input mobile
+  telegram: !input telegram
+  texts:
+    en: { title: "Home Assistant notification:", door: The garage door, opened: "{name} has been opened", closed: "{name} has been closed" }
+    ca: { title: "Notificació de Home Assistant:", door: La Porta del Garatge, opened: "{name} ha estat oberta", closed: "{name} ha estat tancada" }
+  t: "{{ texts[language] if language in texts else texts['en'] }}"
+  name: "{{ door_name or t.door }}"
+  event_id: "{{ trigger.id if trigger is defined and trigger.id is defined else 'opened' }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (event_id == 'opened' and notify_opened)
+         or (event_id == 'closed' and notify_closed) }}
+
+actions:
+  - variables:
+      title: "{{ t.title }}"
+      message: "{{ t[event_id].replace('{name}', name) }}"
+  - if:
+      - condition: template
+        value_template: "{{ mobile != '' }}"
+    then:
+      - domain: mobile_app
+        type: notify
+        device_id: !input mobile
+        title: "{{ title }}"
+        message: "{{ message }}"
+  - if:
+      - condition: template
+        value_template: "{{ telegram != '' }}"
+    then:
+      - action: telegram_bot.send_message
+        data:
+          config_entry_id: !input telegram
+          title: "{{ title }}"
+          message: "{{ message }}"
+          parse_mode: plain_text
+  - sequence: !input notify_actions

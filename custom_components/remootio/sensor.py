@@ -19,6 +19,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_REMOOTIO_STATE_CHANGED
 from .coordinator import RemootioCoordinator
+from .recent_operations import RemootioRecentOperationsSensor
+from .status_monitor import DATA_STATUS_MONITOR, RemootioWriterStatusSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +40,21 @@ async def async_setup_entry(
         RemootioLastOpenedSensor(coordinator, relay_number=1),
         RemootioLastClosedSensor(coordinator, relay_number=1),
     ]
+
+    sensors.append(
+        RemootioRecentOperationsSensor(
+            entry, coordinator.host, coordinator.device_info
+        )
+    )
+
+    # Only while the external log is on: is its writer confirming?
+    monitor = hass.data.get(DATA_STATUS_MONITOR, {}).get(entry.entry_id)
+    if monitor is not None:
+        sensors.append(
+            RemootioWriterStatusSensor(
+                coordinator.host, coordinator.device_info, monitor
+            )
+        )
 
     async_add_entities(sensors)
 

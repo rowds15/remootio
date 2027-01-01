@@ -306,6 +306,9 @@ class RemootioEventListener:
                         continue
 
                     event = decrypted.get("event", {})
+                    # Registry hook: every device event, before any filtering
+                    # (replays included; dedup is the consumer's job).
+                    self._api._emit_frame(decrypted, "listener")
                     if event.get("type") != "StateChange":
                         continue
 
@@ -415,6 +418,16 @@ class RemootioAPI:
     # around each step — see RemootioEventListener for the same pattern.
     _AUTH_TIMEOUT = 10
     _COMMAND_TIMEOUT = 5
+    # How long the command connection keeps listening for extra event frames
+    # after the reply (only when the registry hook is enabled).
+    _DRAIN_TIMEOUT = 3
+    # When the caller says which StateChange it expects (the door opening after an
+    # OPEN/TRIGGER), the command connection stays open until that event arrives, up to
+    # _EXPECT_TIMEOUT. Otherwise the event can fall in the short gap between closing this
+    # connection and the listener being authenticated again, and the device never resends it.
+    _EXPECT_TIMEOUT = 8
+    # Silence tolerated after the expected event has been seen.
+    _DRAIN_GRACE = 0.5
 
     def __init__(
         self,
@@ -428,11 +441,29 @@ class RemootioAPI:
         self._api_secret_key = api_secret_key
         self._api_auth_key = api_auth_key
         self._port = port
+        # Registry hook: called as on_event(event, source) for every device
+        # event, source in {"listener", "command"}.  None = disabled (inert).
+        self.on_event: Callable[[dict, str], None] | None = None
 
     @property
     def host(self) -> str:
         """Return the device host."""
         return self._host
+
+    def _emit_event(self, event: dict, source: str) -> None:
+        """Pass a raw device event to the registry hook; never raises."""
+        hook = self.on_event
+        if hook is None:
+            return
+        try:
+            hook(event, source)
+        except Exception:  # the hook must never break listener or commands
+            _LOGGER.exception("Remootio on_event hook failed")
+
+    def _emit_frame(self, frame: dict | None, source: str) -> None:
+        """Emit the event carried by a decrypted frame, if it carries one."""
+        if isinstance(frame, dict) and isinstance(frame.get("event"), dict):
+            self._emit_event(frame["event"], source)
 
     async def _async_authenticate(
         self, websocket
@@ -488,12 +519,52 @@ class RemootioAPI:
 
         return session_key_hex, initial_action_id
 
+    async def _drain(
+        self, websocket, session_key_hex: str, expect_state: str | None
+    ) -> None:
+        """Read the extra event frames that follow a command and emit them.
+
+        Without ``expect_state``: until _DRAIN_TIMEOUT seconds of silence (as before).
+        With it: until a StateChange to that state arrives (then a short grace period)
+        or _EXPECT_TIMEOUT seconds have passed since the reply.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._EXPECT_TIMEOUT
+        seen = False
+        try:
+            while True:
+                if expect_state is None:
+                    timeout = self._DRAIN_TIMEOUT
+                elif seen:
+                    timeout = self._DRAIN_GRACE
+                else:
+                    timeout = deadline - loop.time()
+                    if timeout <= 0:
+                        return
+                extra = json.loads(await asyncio.wait_for(websocket.recv(), timeout=timeout))
+                if extra.get("type") != "ENCRYPTED":
+                    continue
+                frame = decrypt_frame(extra.get("data", extra), session_key_hex)
+                self._emit_frame(frame, "command")
+                event = frame.get("event") if isinstance(frame, dict) else None
+                if (
+                    expect_state is not None
+                    and isinstance(event, dict)
+                    and event.get("type") == "StateChange"
+                    and event.get("state") == expect_state
+                ):
+                    seen = True
+        except Exception:  # timeout or closed: nothing more to read
+            pass
+
     async def async_send_command(
-        self, command_type: str, relay_number: int
+        self, command_type: str, relay_number: int, expect_state: str | None = None
     ) -> dict | None:
         """Open WS, authenticate, send command, return decrypted response dict.
 
-        Returns the decrypted response payload, or None on communication failure.
+        ``expect_state`` is the StateChange the command should cause ("open" after an
+        OPEN on a closed door); see _drain. Returns the decrypted response payload, or
+        None on communication failure.
         """
         uri = f"ws://{self._host}:{self._port}"
 
@@ -547,6 +618,12 @@ class RemootioAPI:
                     encrypted_data = result.get("data", result)
                     decrypted_result = decrypt_frame(encrypted_data, session_key_hex)
                     _LOGGER.debug("Command result: %s", decrypted_result)
+                    if self.on_event is not None:
+                        # Registry hook enabled: keep reading this connection
+                        # briefly so the events caused by our own command
+                        # (RelayTrigger, StateChange) are captured too.
+                        self._emit_frame(decrypted_result, "command")
+                        await self._drain(websocket, session_key_hex, expect_state)
                     return decrypted_result
 
                 return None
